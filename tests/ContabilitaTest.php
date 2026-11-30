@@ -119,6 +119,57 @@ class ContabilitaTest extends WebTestCase
         self::assertNotNull($movimento->getConto());
     }
 
+    public function testIncassoVenditaSincronizzaPrimaNota(): void
+    {
+        $vendita = $this->em->getRepository(\App\Entity\Vendita::class)->findOneBy(['titolo' => 'Crociera Mediterraneo · Agosto 2026']);
+        self::assertNotNull($vendita);
+        $id = $vendita->getId();
+        $movimentiPrima = \count($this->em->getRepository(Movimento::class)->findBy(['vendita' => $vendita]));
+
+        // spunta «incassato» sul saldo → nasce il movimento di prima nota
+        $righe = $vendita->getPagamenti();
+        $righe[1]['incassato'] = true;
+        $costi = $vendita->getCosti();
+        $crawler = $this->client->request('GET', '/vendite/' . $id);
+        $token = $crawler->filter('#form-vendita input[name="_token"]')->attr('value');
+        $posta = fn (array $righe, array $costi) => $this->client->request('POST', '/vendite/' . $id . '/salva', [
+            '_token' => $token,
+            'stato' => 'in_lavorazione',
+            'importo_totale' => '3200.00',
+            'pagamenti_json' => json_encode($righe),
+            'costi_json' => json_encode($costi),
+        ]);
+        $posta($righe, $costi);
+        self::assertResponseRedirects();
+
+        $this->em->clear();
+        $vendita = $this->em->getRepository(\App\Entity\Vendita::class)->find($id);
+        $movimentiDopo = $this->em->getRepository(Movimento::class)->findBy(['vendita' => $vendita]);
+        self::assertCount($movimentiPrima + 1, $movimentiDopo, 'La rata incassata genera UN movimento');
+        $saldoRiga = $vendita->getRighePagamento()->filter(fn ($r) => $r->getDescrizione() === 'Saldo')->first();
+        self::assertNotNull($saldoRiga->getMovimento(), 'La riga incassata è agganciata al suo movimento');
+        self::assertSame(TipoMovimento::INCASSO, $saldoRiga->getMovimento()->getTipo());
+        self::assertSame('2400.00', $saldoRiga->getMovimento()->getImporto());
+
+        // risalvare identico non duplica (idempotente)
+        $crawler = $this->client->request('GET', '/vendite/' . $id);
+        $token = $crawler->filter('#form-vendita input[name="_token"]')->attr('value');
+        $posta($vendita->getPagamenti(), $vendita->getCosti());
+        $this->em->clear();
+        $vendita = $this->em->getRepository(\App\Entity\Vendita::class)->find($id);
+        self::assertCount($movimentiPrima + 1, $this->em->getRepository(Movimento::class)->findBy(['vendita' => $vendita]));
+
+        // togliere la spunta rimuove il movimento
+        $righe = $vendita->getPagamenti();
+        $righe[1]['incassato'] = false;
+        $crawler = $this->client->request('GET', '/vendite/' . $id);
+        $token = $crawler->filter('#form-vendita input[name="_token"]')->attr('value');
+        $posta($righe, $vendita->getCosti());
+        $this->em->clear();
+        $vendita = $this->em->getRepository(\App\Entity\Vendita::class)->find($id);
+        self::assertCount($movimentiPrima, $this->em->getRepository(Movimento::class)->findBy(['vendita' => $vendita]));
+    }
+
     public function testImportoNonValidoRestaSulForm(): void
     {
         $crawler = $this->client->request('GET', '/contabilita/movimenti/nuovo');

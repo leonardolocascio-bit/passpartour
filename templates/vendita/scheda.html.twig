@@ -17,6 +17,7 @@
         <form method="post" action="{{ path('app_vendita_salva', {id: vendita.id}) }}" id="form-vendita">
             <input type="hidden" name="_token" value="{{ csrf_token('vendita_salva_' ~ vendita.id) }}">
             <input type="hidden" name="pagamenti_json" id="pagamenti-json">
+            <input type="hidden" name="costi_json" id="costi-json">
             <div class="card"><div class="card-pad">
                 <h3 style="margin-bottom:12px">Pratica</h3>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
@@ -66,6 +67,22 @@
                 <div style="margin-top:12px;display:flex;gap:18px" class="muted">
                     <span>Totale piano: <strong id="tot-piano"></strong></span>
                     <span>Incassato: <strong id="tot-incassato"></strong></span>
+                </div>
+            </div></div>
+
+            <div class="card" style="margin-top:18px"><div class="card-pad">
+                <h3 style="margin-bottom:4px">Costi fornitori <span class="badge" style="background:#fffdf6;color:#c98314;border:1px solid var(--amber)">dato interno</span></h3>
+                <p class="muted" style="font-size:13px;margin:0 0 12px">
+                    Acconti e saldi verso tour operator e fornitori; «pagato» registra l'uscita in prima nota.
+                </p>
+                <table class="grid-table" id="tab-costi">
+                    <thead><tr><th>Descrizione</th><th style="width:170px">Fornitore</th><th style="width:100px">Imponibile €</th><th style="width:70px">IVA %</th><th style="width:140px">Scadenza</th><th style="width:70px">Pagato</th><th style="width:40px"></th></tr></thead>
+                    <tbody></tbody>
+                </table>
+                <button type="button" class="btn" id="btn-aggiungi-costo" style="margin-top:10px">+ Aggiungi costo</button>
+                <div style="margin-top:12px;display:flex;gap:18px" class="muted">
+                    <span>Totale costi (lordo): <strong id="tot-costi"></strong></span>
+                    <span>Pagato: <strong id="tot-costi-pagati"></strong></span>
                 </div>
             </div></div>
 
@@ -187,8 +204,67 @@
     righe.forEach(aggiungiRiga);
     aggiornaTotali();
     document.getElementById('btn-aggiungi-pagamento').addEventListener('click', () => aggiungiRiga());
+
+    // ---- Costi fornitori ----
+    const costi = {{ vendita.costi|json_encode|raw }};
+    const fornitori = [{% for f in fornitori %}{id: {{ f.id }}, nome: {{ f.ragioneSociale|json_encode|raw }}}{{ not loop.last ? ',' }}{% endfor %}];
+    const tbodyCosti = document.querySelector('#tab-costi tbody');
+
+    function aggiornaTotaliCosti() {
+        let tot = 0, pag = 0;
+        leggiCosti().forEach(r => {
+            const imp = parseFloat(String(r.imponibile || '').replace(',', '.')) || 0;
+            const lordo = imp * (1 + (parseFloat(r.iva) || 0) / 100);
+            tot += lordo; if (r.pagato) pag += lordo;
+        });
+        document.getElementById('tot-costi').textContent = fmt(tot);
+        document.getElementById('tot-costi-pagati').textContent = fmt(pag);
+    }
+
+    function aggiungiCosto(r) {
+        r = r || {};
+        const tr = document.createElement('tr');
+        tr.dataset.id = r.id || '';
+        const opzioni = ['<option value="">—</option>']
+            .concat(fornitori.map(f => `<option value="${f.id}">${f.nome.replace(/</g, '&lt;')}</option>`)).join('');
+        tr.innerHTML = `
+            <td><input type="text" class="c-desc" placeholder="es. Saldo tour operator"></td>
+            <td><select class="c-fornitore">${opzioni}</select></td>
+            <td><input type="text" class="c-imponibile" placeholder="0,00"></td>
+            <td><select class="c-iva"><option value="0">0</option><option value="10">10</option><option value="22">22</option></select></td>
+            <td><input type="date" class="c-scadenza"></td>
+            <td style="text-align:center"><input type="checkbox" class="c-pagato" style="width:auto"></td>
+            <td><button type="button" class="btn c-rimuovi" style="padding:2px 8px;color:var(--danger)">✕</button></td>`;
+        tr.querySelector('.c-desc').value = r.descrizione || '';
+        tr.querySelector('.c-fornitore').value = r.fornitoreId || '';
+        tr.querySelector('.c-imponibile').value = r.imponibile || '';
+        tr.querySelector('.c-iva').value = String(parseFloat(r.iva || '0'));
+        tr.querySelector('.c-scadenza').value = r.scadenza || '';
+        tr.querySelector('.c-pagato').checked = !!r.pagato;
+        tr.querySelector('.c-rimuovi').addEventListener('click', () => { tr.remove(); aggiornaTotaliCosti(); });
+        tr.addEventListener('input', aggiornaTotaliCosti);
+        tbodyCosti.appendChild(tr);
+    }
+
+    function leggiCosti() {
+        return Array.from(tbodyCosti.querySelectorAll('tr')).map(tr => ({
+            id: tr.dataset.id || null,
+            descrizione: tr.querySelector('.c-desc').value,
+            fornitoreId: tr.querySelector('.c-fornitore').value ? parseInt(tr.querySelector('.c-fornitore').value, 10) : null,
+            imponibile: tr.querySelector('.c-imponibile').value,
+            iva: tr.querySelector('.c-iva').value,
+            scadenza: tr.querySelector('.c-scadenza').value,
+            pagato: tr.querySelector('.c-pagato').checked,
+        }));
+    }
+
+    costi.forEach(aggiungiCosto);
+    aggiornaTotaliCosti();
+    document.getElementById('btn-aggiungi-costo').addEventListener('click', () => aggiungiCosto());
+
     document.getElementById('form-vendita').addEventListener('submit', () => {
         document.getElementById('pagamenti-json').value = JSON.stringify(leggi());
+        document.getElementById('costi-json').value = JSON.stringify(leggiCosti());
     });
 })();
 </script>

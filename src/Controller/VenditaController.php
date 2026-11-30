@@ -4,12 +4,16 @@ namespace App\Controller;
 
 use App\Entity\Attivita;
 use App\Entity\Cliente;
+use App\Entity\CostoVendita;
+use App\Entity\Fornitore;
+use App\Entity\PagamentoVendita;
 use App\Entity\Preventivo;
 use App\Entity\Vendita;
 use App\Enum\StatoLead;
 use App\Enum\StatoPreventivo;
 use App\Enum\StatoVendita;
 use App\Enum\TipoAttivita;
+use App\Service\Contabilita\VenditaCashflowSync;
 use App\Service\PreventivoCalculator;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -81,6 +85,12 @@ class VenditaController extends AbstractController
             ->setImportoTotale($prezzo !== null ? number_format($prezzo, 2, '.', '') : null)
             ->setCostoFornitore($prezzo !== null && $margine !== null ? number_format($prezzo - $margine, 2, '.', '') : null)
             ->setMargine($margine !== null ? number_format($margine, 2, '.', '') : null);
+        // il costo fornitore stimato diventa la prima riga costi (previsione cash flow)
+        if ($vendita->getCostoFornitore() !== null && (float) $vendita->getCostoFornitore() > 0) {
+            $vendita->addRigaCosto((new CostoVendita())
+                ->setDescrizione('Fornitore / tour operator')
+                ->setImponibile($vendita->getCostoFornitore()));
+        }
         $em->persist($vendita);
         $em->flush();
 
@@ -104,12 +114,13 @@ class VenditaController extends AbstractController
             'vendita' => $vendita,
             'attivita' => $attivita,
             'stati' => StatoVendita::cases(),
+            'fornitori' => $em->getRepository(Fornitore::class)->findBy([], ['ragioneSociale' => 'ASC']),
         ]);
     }
 
-    /** Salva stato, importo, note e piano pagamenti (sincronizzando l'Agenda). */
+    /** Salva stato, importo, note, piano pagamenti e costi (sincronizzando Agenda e prima nota). */
     #[Route('/vendite/{id}/salva', name: 'app_vendita_salva', requirements: ['id' => '\d+'], methods: ['POST'])]
-    public function salva(Vendita $vendita, Request $request, EntityManagerInterface $em): Response
+    public function salva(Vendita $vendita, Request $request, EntityManagerInterface $em, VenditaCashflowSync $sync): Response
     {
         if (!$this->isCsrfTokenValid('vendita_salva_' . $vendita->getId(), (string) $request->request->get('_token'))) {
             return $this->redirectToRoute('app_vendita_scheda', ['id' => $vendita->getId()]);
@@ -136,8 +147,13 @@ class VenditaController extends AbstractController
 
         $righe = json_decode((string) $request->request->get('pagamenti_json'), true);
         if (\is_array($righe)) {
-            $this->sincronizzaPagamenti($vendita, $righe, $em);
+            $this->sincronizzaPagamenti($vendita, $righe, $em, $sync);
         }
+        $costi = json_decode((string) $request->request->get('costi_json'), true);
+        if (\is_array($costi)) {
+            $this->sincronizzaCosti($vendita, $costi, $em, $sync);
+        }
+        $sync->sincronizza($vendita);
 
         // conclusione pratica → promemoria «emetti fattura» (una volta sola)
         if ($vendita->getStato() === StatoVendita::CONCLUSA && $statoPrima !== StatoVendita::CONCLUSA
@@ -186,75 +202,149 @@ class VenditaController extends AbstractController
     }
 
     /**
-     * Allinea i promemoria Agenda al piano pagamenti: crea l'attività per le
-     * righe nuove con scadenza, aggiorna quelle esistenti (incassato =
-     * completata), elimina quelle delle righe rimosse.
+     * Allinea le righe PagamentoVendita (e i promemoria Agenda) all'editor:
+     * crea le righe nuove, aggiorna le esistenti (incassato = promemoria
+     * completato), elimina le rimosse insieme a promemoria e movimento.
      */
-    private function sincronizzaPagamenti(Vendita $vendita, array $righe, EntityManagerInterface $em): void
+    private function sincronizzaPagamenti(Vendita $vendita, array $righe, EntityManagerInterface $em, VenditaCashflowSync $sync): void
     {
         $lead = $vendita->getLead();
-        $repo = $em->getRepository(Attivita::class);
 
-        $idAttivitaPrima = array_filter(array_map(static fn (array $p) => $p['attivitaId'] ?? null, $vendita->getPagamenti()));
+        /** @var array<int, PagamentoVendita> $esistenti */
+        $esistenti = [];
+        foreach ($vendita->getRighePagamento() as $r) {
+            $esistenti[$r->getId()] = $r;
+        }
 
-        $pulite = [];
-        $idAttivitaDopo = [];
+        $tenute = [];
+        $ordine = 0;
         foreach ($righe as $r) {
             if (!\is_array($r)) {
                 continue;
             }
-            $riga = [
-                'id' => (string) ($r['id'] ?? '') ?: bin2hex(random_bytes(4)),
-                'descrizione' => trim((string) ($r['descrizione'] ?? '')),
-                'importo' => is_numeric(str_replace(',', '.', (string) ($r['importo'] ?? ''))) ? number_format((float) str_replace(',', '.', (string) $r['importo']), 2, '.', '') : null,
-                'scadenza' => (string) ($r['scadenza'] ?? '') ?: null,
-                'incassato' => !empty($r['incassato']),
-                'attivitaId' => $r['attivitaId'] ?? null,
-            ];
-            if ($riga['descrizione'] === '' && $riga['importo'] === null) {
+            $descrizione = mb_substr(trim((string) ($r['descrizione'] ?? '')), 0, 180);
+            $importoGrezzo = str_replace(',', '.', (string) ($r['importo'] ?? ''));
+            $importo = is_numeric($importoGrezzo) ? number_format((float) $importoGrezzo, 2, '.', '') : null;
+            if ($descrizione === '' && $importo === null) {
                 continue; // riga vuota
             }
 
-            if ($lead !== null && $riga['scadenza'] !== null) {
-                $titolo = 'Pagamento: ' . ($riga['descrizione'] ?: $vendita->getTitolo())
-                    . ($riga['importo'] !== null ? ' · € ' . number_format((float) $riga['importo'], 2, ',', '.') : '');
-                $attivita = $riga['attivitaId'] ? $repo->find($riga['attivitaId']) : null;
+            $id = (int) ($r['id'] ?? 0);
+            $riga = $esistenti[$id] ?? null;
+            if ($riga === null) {
+                $riga = new PagamentoVendita();
+                $vendita->addRigaPagamento($riga);
+                $em->persist($riga);
+            }
+            $tenute[] = $riga;
+
+            $scadenza = null;
+            if (($scadenzaStr = (string) ($r['scadenza'] ?? '')) !== '') {
+                try {
+                    $scadenza = new \DateTimeImmutable($scadenzaStr);
+                } catch (\Exception) {
+                }
+            }
+            $incassato = !empty($r['incassato']);
+
+            $riga->setDescrizione($descrizione)->setImporto($importo)->setScadenza($scadenza)->setOrdine($ordine++);
+            if ($incassato && !$riga->isIncassato()) {
+                $riga->setDataIncasso(new \DateTimeImmutable('today'));
+            } elseif (!$incassato) {
+                $riga->setDataIncasso(null);
+            }
+            $riga->setIncassato($incassato);
+
+            // promemoria in Agenda per le scadenze
+            if ($lead !== null && $scadenza !== null) {
+                $titolo = 'Pagamento: ' . ($descrizione ?: $vendita->getTitolo())
+                    . ($importo !== null ? ' · € ' . number_format((float) $importo, 2, ',', '.') : '');
+                $attivita = $riga->getAttivita();
                 if ($attivita === null) {
                     $attivita = (new Attivita())->setLead($lead)->setTipo(TipoAttivita::PAGAMENTO)->setAutomatica(true);
                     $em->persist($attivita);
+                    $riga->setAttivita($attivita);
                 }
-                try {
-                    $attivita->setTitolo($titolo)
-                        ->setDataScadenza(new \DateTimeImmutable($riga['scadenza']))
-                        ->setCompletata($riga['incassato']);
-                    $em->flush(); // serve l'id per la riga
-                    $riga['attivitaId'] = $attivita->getId();
-                } catch (\Exception) {
-                    $riga['scadenza'] = null;
-                }
-            } elseif ($riga['attivitaId']) {
+                $attivita->setTitolo($titolo)->setDataScadenza($scadenza)->setCompletata($incassato);
+            } elseif ($riga->getAttivita() !== null) {
                 // scadenza tolta → via il promemoria
-                $attivita = $repo->find($riga['attivitaId']);
-                if ($attivita !== null) {
-                    $em->remove($attivita);
+                $em->remove($riga->getAttivita());
+                $riga->setAttivita(null);
+            }
+        }
+
+        // righe rimosse → via promemoria e movimento di prima nota
+        foreach ($esistenti as $riga) {
+            if (!\in_array($riga, $tenute, true)) {
+                if ($riga->getAttivita() !== null && $riga->getAttivita()->getTipo() === TipoAttivita::PAGAMENTO) {
+                    $em->remove($riga->getAttivita());
                 }
-                $riga['attivitaId'] = null;
-            }
-
-            if ($riga['attivitaId']) {
-                $idAttivitaDopo[] = $riga['attivitaId'];
-            }
-            $pulite[] = $riga;
-        }
-
-        // righe rimosse → promemoria rimossi
-        foreach (array_diff($idAttivitaPrima, $idAttivitaDopo) as $idOrfano) {
-            $attivita = $repo->find($idOrfano);
-            if ($attivita !== null && $attivita->getTipo() === TipoAttivita::PAGAMENTO) {
-                $em->remove($attivita);
+                $sync->rimuoviMovimentoDi($riga);
+                $vendita->removeRigaPagamento($riga);
             }
         }
+    }
 
-        $vendita->setPagamenti($pulite);
+    /** Allinea le righe CostoVendita all'editor dei costi fornitore. */
+    private function sincronizzaCosti(Vendita $vendita, array $righe, EntityManagerInterface $em, VenditaCashflowSync $sync): void
+    {
+        /** @var array<int, CostoVendita> $esistenti */
+        $esistenti = [];
+        foreach ($vendita->getRigheCosto() as $r) {
+            $esistenti[$r->getId()] = $r;
+        }
+
+        $tenute = [];
+        $ordine = 0;
+        foreach ($righe as $r) {
+            if (!\is_array($r)) {
+                continue;
+            }
+            $descrizione = mb_substr(trim((string) ($r['descrizione'] ?? '')), 0, 180);
+            $imponibileGrezzo = str_replace(',', '.', (string) ($r['imponibile'] ?? ''));
+            $imponibile = is_numeric($imponibileGrezzo) ? number_format((float) $imponibileGrezzo, 2, '.', '') : null;
+            if ($descrizione === '' && $imponibile === null) {
+                continue;
+            }
+
+            $id = (int) ($r['id'] ?? 0);
+            $riga = $esistenti[$id] ?? null;
+            if ($riga === null) {
+                $riga = new CostoVendita();
+                $vendita->addRigaCosto($riga);
+                $em->persist($riga);
+            }
+            $tenute[] = $riga;
+
+            $scadenza = null;
+            if (($scadenzaStr = (string) ($r['scadenza'] ?? '')) !== '') {
+                try {
+                    $scadenza = new \DateTimeImmutable($scadenzaStr);
+                } catch (\Exception) {
+                }
+            }
+            $pagato = !empty($r['pagato']);
+            $iva = str_replace(',', '.', (string) ($r['iva'] ?? '0'));
+
+            $riga->setDescrizione($descrizione)
+                ->setImponibile($imponibile)
+                ->setIva(is_numeric($iva) && (float) $iva >= 0 && (float) $iva <= 99 ? $iva : '0')
+                ->setScadenza($scadenza)
+                ->setOrdine($ordine++)
+                ->setFornitore(($fid = (int) ($r['fornitoreId'] ?? 0)) > 0 ? $em->getRepository(Fornitore::class)->find($fid) : null);
+            if ($pagato && !$riga->isPagato()) {
+                $riga->setDataPagamento(new \DateTimeImmutable('today'));
+            } elseif (!$pagato) {
+                $riga->setDataPagamento(null);
+            }
+            $riga->setPagato($pagato);
+        }
+
+        foreach ($esistenti as $riga) {
+            if (!\in_array($riga, $tenute, true)) {
+                $sync->rimuoviMovimentoDi($riga);
+                $vendita->removeRigaCosto($riga);
+            }
+        }
     }
 }

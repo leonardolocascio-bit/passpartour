@@ -125,10 +125,6 @@ class AppFixtures extends Fixture
             ->setImportoTotale('3200.00')
             ->setCostoFornitore('2780.00')
             ->setMargine('420.00')
-            ->setPagamenti([
-                ['id' => 'p1', 'descrizione' => 'Acconto 25%', 'importo' => '800.00', 'scadenza' => (new \DateTimeImmutable('-10 days'))->format('Y-m-d'), 'incassato' => true, 'attivitaId' => null],
-                ['id' => 'p2', 'descrizione' => 'Saldo', 'importo' => '2400.00', 'scadenza' => (new \DateTimeImmutable('+30 days'))->format('Y-m-d'), 'incassato' => false, 'attivitaId' => null],
-            ])
             ->setNote('Cabina con balcone confermata; documenti ok.');
         $manager->persist($vendita);
         $manager->persist((new Attivita())
@@ -188,6 +184,7 @@ class AppFixtures extends Fixture
             ->setDataInizio(new \DateTimeImmutable('first day of january this year'))
             ->setCategoria($categorie['Software e portali'])->setConto($banca)->setMetodo($metodi['Carta']));
 
+        $movimenti = [];
         foreach ([
             // [giorni fa, tipo, descrizione, imponibile, iva, categoria, conto, metodo, fornitore, vendita]
             [10, \App\Enum\TipoMovimento::INCASSO, 'Acconto 25% · Crociera Mediterraneo', '800.00', '0', 'Incassi pratiche', $banca, 'Bonifico', null, $vendita],
@@ -197,13 +194,41 @@ class AppFixtures extends Fixture
             [5, \App\Enum\TipoMovimento::PAGAMENTO, 'Campagne Meta · lead gen', '350.00', '22', 'Marketing', $banca, 'Carta', null, null],
             [3, \App\Enum\TipoMovimento::PAGAMENTO, 'Utenze e connettività', '180.00', '22', 'Sede e utenze', $banca, 'Bonifico', null, null],
         ] as [$giorniFa, $tipo, $descr, $imponibile, $iva, $nomeCategoria, $conto, $nomeMetodo, $nomeFornitore, $venditaRef]) {
-            $manager->persist((new \App\Entity\Movimento())
+            $movimento = (new \App\Entity\Movimento())
                 ->setData(new \DateTimeImmutable("-{$giorniFa} days"))
                 ->setTipo($tipo)->setDescrizione($descr)->setImporto($imponibile)->setIva($iva)
                 ->setCategoria($categorie[$nomeCategoria])->setConto($conto)->setMetodo($metodi[$nomeMetodo])
                 ->setFornitore(null !== $nomeFornitore ? $fornitori[$nomeFornitore] : null)
-                ->setVendita($venditaRef));
+                ->setVendita($venditaRef);
+            $manager->persist($movimento);
+            $movimenti[$descr] = $movimento;
         }
+
+        // Piano pagamenti e costi della pratica demo (le righe «fatte» agganciano il loro movimento)
+        $vendita
+            ->addRigaPagamento((new \App\Entity\PagamentoVendita())
+                ->setDescrizione('Acconto 25%')->setImporto('800.00')
+                ->setScadenza(new \DateTimeImmutable('-10 days'))
+                ->setIncassato(true)->setDataIncasso(new \DateTimeImmutable('-10 days'))
+                ->setConto($banca)->setMetodo($metodi['Bonifico'])
+                ->setMovimento($movimenti['Acconto 25% · Crociera Mediterraneo'])
+                ->setOrdine(0))
+            ->addRigaPagamento((new \App\Entity\PagamentoVendita())
+                ->setDescrizione('Saldo')->setImporto('2400.00')
+                ->setScadenza(new \DateTimeImmutable('+30 days'))
+                ->setOrdine(1))
+            ->addRigaCosto((new \App\Entity\CostoVendita())
+                ->setDescrizione('Acconto fornitore crociera')->setImponibile('1390.00')->setIva('0')
+                ->setFornitore($fornitori['Giramondo Tour Operator'])
+                ->setPagato(true)->setDataPagamento(new \DateTimeImmutable('-8 days'))
+                ->setConto($banca)->setMetodo($metodi['Bonifico'])
+                ->setMovimento($movimenti['Acconto fornitore crociera'])
+                ->setOrdine(0))
+            ->addRigaCosto((new \App\Entity\CostoVendita())
+                ->setDescrizione('Saldo fornitore crociera')->setImponibile('1390.00')->setIva('0')
+                ->setFornitore($fornitori['Giramondo Tour Operator'])
+                ->setScadenza(new \DateTimeImmutable('+20 days'))
+                ->setOrdine(1));
 
         // ---- Libreria destinazioni (immagini demo in public/uploads/destinazioni) ----
         $dest = [];

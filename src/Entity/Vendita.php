@@ -3,13 +3,15 @@
 namespace App\Entity;
 
 use App\Enum\StatoVendita;
+use Doctrine\Common\Collections\ArrayCollection;
+use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
  * Pratica di vendita: nasce da un preventivo accettato e segue la pipeline
- * fino alla conclusione. I pagamenti (ripetibili) vivono in colonna JSON:
- * [{id, descrizione, importo, scadenza, incassato, attivitaId}] — ogni
- * scadenza genera un promemoria in Agenda (Attivita sul lead).
+ * fino alla conclusione. Il piano pagamenti (PagamentoVendita) e i costi
+ * fornitore (CostoVendita) sono entità figlie: ogni scadenza genera un
+ * promemoria in Agenda, ogni riga incassata/pagata un movimento di prima nota.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'vendita')]
@@ -49,9 +51,15 @@ class Vendita
     #[ORM\Column(type: 'decimal', precision: 12, scale: 2, nullable: true)]
     private ?string $margine = null;
 
-    /** Piano pagamenti: righe JSON (vedi doc di classe). */
-    #[ORM\Column(type: 'json', nullable: true)]
-    private ?array $pagamenti = null;
+    /** @var Collection<int, PagamentoVendita> */
+    #[ORM\OneToMany(targetEntity: PagamentoVendita::class, mappedBy: 'vendita', cascade: ['persist', 'remove'], orphanRemoval: true)]
+    #[ORM\OrderBy(['ordine' => 'ASC', 'id' => 'ASC'])]
+    private Collection $righePagamento;
+
+    /** @var Collection<int, CostoVendita> */
+    #[ORM\OneToMany(targetEntity: CostoVendita::class, mappedBy: 'vendita', cascade: ['persist', 'remove'], orphanRemoval: true)]
+    #[ORM\OrderBy(['ordine' => 'ASC', 'id' => 'ASC'])]
+    private Collection $righeCosto;
 
     #[ORM\Column(type: 'text', nullable: true)]
     private ?string $note = null;
@@ -65,6 +73,8 @@ class Vendita
     public function __construct()
     {
         $this->createdAt = new \DateTimeImmutable();
+        $this->righePagamento = new ArrayCollection();
+        $this->righeCosto = new ArrayCollection();
     }
 
     public function getId(): ?int
@@ -171,31 +181,134 @@ class Vendita
         return $this;
     }
 
-    /** @return array<int, array<string, mixed>> */
-    public function getPagamenti(): array
+    /** @return Collection<int, PagamentoVendita> */
+    public function getRighePagamento(): Collection
     {
-        return $this->pagamenti ?? [];
+        return $this->righePagamento;
     }
 
-    /** @param array<int, array<string, mixed>>|null $pagamenti */
-    public function setPagamenti(?array $pagamenti): static
+    public function addRigaPagamento(PagamentoVendita $riga): static
     {
-        $this->pagamenti = $pagamenti ?: null;
+        if (!$this->righePagamento->contains($riga)) {
+            $this->righePagamento->add($riga);
+            $riga->setVendita($this);
+        }
 
         return $this;
     }
 
+    public function removeRigaPagamento(PagamentoVendita $riga): static
+    {
+        $this->righePagamento->removeElement($riga);
+
+        return $this;
+    }
+
+    /** @return Collection<int, CostoVendita> */
+    public function getRigheCosto(): Collection
+    {
+        return $this->righeCosto;
+    }
+
+    public function addRigaCosto(CostoVendita $riga): static
+    {
+        if (!$this->righeCosto->contains($riga)) {
+            $this->righeCosto->add($riga);
+            $riga->setVendita($this);
+        }
+
+        return $this;
+    }
+
+    public function removeRigaCosto(CostoVendita $riga): static
+    {
+        $this->righeCosto->removeElement($riga);
+
+        return $this;
+    }
+
+    /**
+     * Il piano pagamenti nella forma array dell'editor JS (stesso formato
+     * della vecchia colonna JSON): [{id, descrizione, importo, scadenza,
+     * incassato, attivitaId}].
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getPagamenti(): array
+    {
+        return array_map(static fn (PagamentoVendita $r): array => [
+            'id' => $r->getId(),
+            'descrizione' => $r->getDescrizione(),
+            'importo' => $r->getImporto(),
+            'scadenza' => $r->getScadenza()?->format('Y-m-d'),
+            'incassato' => $r->isIncassato(),
+            'attivitaId' => $r->getAttivita()?->getId(),
+        ], $this->righePagamento->toArray());
+    }
+
+    /**
+     * I costi fornitore nella forma array dell'editor JS: [{id, descrizione,
+     * fornitoreId, imponibile, iva, scadenza, pagato}].
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getCosti(): array
+    {
+        return array_map(static fn (CostoVendita $r): array => [
+            'id' => $r->getId(),
+            'descrizione' => $r->getDescrizione(),
+            'fornitoreId' => $r->getFornitore()?->getId(),
+            'imponibile' => $r->getImponibile(),
+            'iva' => $r->getIva(),
+            'scadenza' => $r->getScadenza()?->format('Y-m-d'),
+            'pagato' => $r->isPagato(),
+        ], $this->righeCosto->toArray());
+    }
+
     public function totalePagamenti(): float
     {
-        return array_sum(array_map(static fn (array $p) => (float) ($p['importo'] ?? 0), $this->getPagamenti()));
+        $totale = 0.0;
+        foreach ($this->righePagamento as $r) {
+            $totale += (float) $r->getImporto();
+        }
+
+        return $totale;
     }
 
     public function totaleIncassato(): float
     {
-        return array_sum(array_map(
-            static fn (array $p) => !empty($p['incassato']) ? (float) ($p['importo'] ?? 0) : 0.0,
-            $this->getPagamenti(),
-        ));
+        $totale = 0.0;
+        foreach ($this->righePagamento as $r) {
+            if ($r->isIncassato()) {
+                $totale += (float) $r->getImporto();
+            }
+        }
+
+        return $totale;
+    }
+
+    /** Totale lordo dei costi fornitore della pratica. */
+    public function totaleCosti(): float
+    {
+        $totale = 0.0;
+        foreach ($this->righeCosto as $r) {
+            $totale += $r->lordo();
+        }
+
+        return $totale;
+    }
+
+    /** Quanto è già stato pagato ai fornitori (lordo). */
+    public function totaleCostiPagati(): float
+    {
+        $totale = 0.0;
+        foreach ($this->righeCosto as $r) {
+            if ($r->isPagato()) {
+                $totale += $r->lordo();
+            }
+        }
+
+        return $totale;
     }
 
     public function getNote(): ?string
