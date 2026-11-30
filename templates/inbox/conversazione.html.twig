@@ -37,9 +37,14 @@
                     <div style="flex:1">
                         <textarea name="testo" rows="2" placeholder="Scrivi una risposta su {{ conv.canale.label }}…" {{ not conAllegati ? 'required' }}></textarea>
                         {% if conAllegati %}
-                            <div id="allegato-nome" class="muted" style="display:none;font-size:12px;margin-top:4px">
-                                📎 <span></span>
-                                <button type="button" id="allegato-togli" style="border:none;background:none;color:var(--danger);cursor:pointer;font-weight:700">×</button>
+                            {# anteprima dell'allegato scelto, stile WhatsApp: si vede COSA si sta per inviare #}
+                            <div id="allegato-anteprima" style="display:none;margin-top:8px;align-items:center;gap:10px;padding:8px;border:1px solid var(--line);border-radius:10px;background:#f7f9fc">
+                                <div id="allegato-media" style="flex-shrink:0;max-width:120px"></div>
+                                <div style="flex:1;min-width:0">
+                                    <div id="allegato-nome" style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>
+                                    <div id="allegato-info" class="muted" style="font-size:12px"></div>
+                                </div>
+                                <button type="button" id="allegato-togli" title="Rimuovi allegato" style="border:none;background:none;color:var(--danger);cursor:pointer;font-weight:800;font-size:16px;line-height:1">×</button>
                             </div>
                         {% endif %}
                     </div>
@@ -54,18 +59,67 @@
                 <script>
                 (function () {
                     const input = document.getElementById('allegato');
-                    const riga = document.getElementById('allegato-nome');
+                    const box = document.getElementById('allegato-anteprima');
+                    const media = document.getElementById('allegato-media');
+                    const nome = document.getElementById('allegato-nome');
+                    const info = document.getElementById('allegato-info');
                     const form = document.getElementById('form-risposta');
+                    let urlCorrente = null;
+
+                    const pulisci = () => {
+                        if (urlCorrente) { URL.revokeObjectURL(urlCorrente); urlCorrente = null; }
+                        media.innerHTML = '';
+                        box.style.display = 'none';
+                        input.value = '';
+                    };
+
                     document.getElementById('allegato-btn').addEventListener('click', () => input.click());
+                    document.getElementById('allegato-togli').addEventListener('click', pulisci);
+
                     input.addEventListener('change', () => {
                         const f = input.files[0];
-                        if (f && f.size > 16 * 1024 * 1024) { alert('Il file supera i 16 MB consentiti da WhatsApp.'); input.value = ''; return; }
-                        riga.style.display = f ? 'block' : 'none';
-                        riga.querySelector('span').textContent = f ? f.name + ' (' + (f.size / 1048576).toFixed(1) + ' MB)' : '';
+                        if (!f) { pulisci(); return; }
+                        if (f.size > 16 * 1024 * 1024) {
+                            alert('Il file supera i 16 MB consentiti da WhatsApp.');
+                            pulisci();
+                            return;
+                        }
+
+                        if (urlCorrente) URL.revokeObjectURL(urlCorrente);
+                        urlCorrente = URL.createObjectURL(f);
+                        media.innerHTML = '';
+
+                        let el = null;
+                        if (f.type.startsWith('image/')) {
+                            el = document.createElement('img');
+                            el.src = urlCorrente;
+                            el.alt = 'Anteprima';
+                            el.style.cssText = 'max-width:120px;max-height:90px;border-radius:8px;display:block;object-fit:cover';
+                        } else if (f.type.startsWith('video/')) {
+                            el = document.createElement('video');
+                            el.src = urlCorrente;
+                            el.controls = true;
+                            el.muted = true;
+                            el.preload = 'metadata';
+                            el.style.cssText = 'max-width:160px;max-height:100px;border-radius:8px;display:block';
+                        } else if (f.type.startsWith('audio/')) {
+                            el = document.createElement('audio');
+                            el.src = urlCorrente;
+                            el.controls = true;
+                            el.preload = 'metadata';
+                            el.style.cssText = 'max-width:220px;height:34px;display:block';
+                        } else {
+                            el = document.createElement('div');
+                            el.textContent = f.type === 'application/pdf' ? '📄' : '📎';
+                            el.style.cssText = 'font-size:34px;line-height:1';
+                        }
+                        media.appendChild(el);
+
+                        nome.textContent = f.name;
+                        info.textContent = (f.size / 1048576).toFixed(1) + ' MB — pronto da inviare';
+                        box.style.display = 'flex';
                     });
-                    document.getElementById('allegato-togli').addEventListener('click', () => {
-                        input.value = ''; riga.style.display = 'none';
-                    });
+
                     form.addEventListener('submit', (e) => {
                         // serve almeno un testo o un allegato
                         if (!form.testo.value.trim() && !input.files.length) { e.preventDefault(); form.testo.focus(); }
