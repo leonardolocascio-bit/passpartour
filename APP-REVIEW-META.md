@@ -7,7 +7,11 @@ Direct dei clienti veri arrivano nell'inbox del CRM. WhatsApp funziona già
 senza review (numero proprio, WABA del business).
 
 Stato: canali collaudati su stagingest il 12/11/2026 (WhatsApp +39 351 489 8586,
-Messenger, Instagram Direct, nei due sensi).
+Messenger, Instagram Direct, nei due sensi). Ricontrollato via Graph API il
+30/11/2026: token pagina e token di sistema **permanenti e validi**, webhook
+attivi su tutti e tre gli oggetti, WhatsApp in piena operatività (30
+conversazioni reali); Messenger/IG fermi ai soli test interni → l'unico blocco
+è la modalità Sviluppo, cioè esattamente ciò che questa pratica rimuove.
 
 ## Permessi da richiedere
 
@@ -18,8 +22,18 @@ Messenger, Instagram Direct, nei due sensi).
 | `Business Asset User Profile Access` (funzione) | mostrare il nome del contatto al posto del PSID |
 
 `pages_manage_metadata` è già usato (sottoscrizione webhook) e va incluso se
-Meta lo richiede nel flusso. I permessi WhatsApp **non** richiedono review per
-l'uso sul numero proprio.
+Meta lo richiede nel flusso; lo stesso vale per `instagram_basic`, che Meta
+spesso aggiunge come dipendenza di `instagram_manage_messages`. Testi brevi
+pronti per entrambi:
+
+> `pages_manage_metadata`: Used to subscribe our own Facebook Page to the
+> app's webhooks, so that Messenger messages reach our CRM inbox.
+
+> `instagram_basic`: Required as a dependency of instagram_manage_messages: we
+> use it to identify the Instagram account linked to our Page and show the
+> sender's profile name in our inbox.
+
+I permessi WhatsApp **non** richiedono review per l'uso sul numero proprio.
 
 ## Prerequisiti nelle impostazioni di base dell'app (da completare PRIMA di inviare)
 
@@ -29,9 +43,11 @@ Impostazioni app → Di base:
   (pagina pubblica servita dal CRM, fuori da login e basic auth; quando il
   gestionale andrà in produzione sostituire con
   `https://gestionale.passpartourviaggi.com/privacy`).
-- **Cancellazione dei dati**: scegliere «Indirizzo email» o URL istruzioni —
-  la pagina privacy contiene già la sezione «Cancellazione dei dati dai canali
-  Meta» con la procedura.
+- **Cancellazione dei dati**: scegliere «URL delle istruzioni per
+  l'eliminazione dei dati» e indicare
+  `https://stagingest.passpartourviaggi.com/cancellazione-dati` (pagina
+  dedicata, pubblica, con la procedura completa; in produzione diventerà
+  `https://gestionale.passpartourviaggi.com/cancellazione-dati`).
 - **Icona dell'app** (1024×1024): usare il pittogramma `public/images/favicon.png`
   riesportato a 1024px su fondo bianco.
 - **Categoria**: Business and pages.

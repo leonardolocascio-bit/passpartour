@@ -1,0 +1,101 @@
+{% extends 'app.html.twig' %}
+
+{% block title %}{{ is_nuovo ? 'Nuovo canone' : 'Canone' }} · Passpartour{% endblock %}
+{% block page_title %}Contabilità · {{ is_nuovo ? 'Nuovo canone' : 'Canone' }}{% endblock %}
+
+{% block main %}
+<p style="margin:0 0 14px"><a href="{{ path('app_contabilita_canoni') }}" style="color:var(--cyan)">‹ Canoni</a></p>
+
+<div class="card card-pad" style="max-width:640px">
+    <h2 style="font-size:17px;margin-bottom:14px">{{ is_nuovo ? 'Nuovo canone ricorrente' : 'Modifica canone' }}</h2>
+
+    {% for errore in errori %}
+        <div class="field-error" style="margin-bottom:8px">{{ errore }}</div>
+    {% endfor %}
+
+    <form method="post">
+        <input type="hidden" name="_token" value="{{ csrf_token('canone_salva') }}">
+
+        <div style="margin-bottom:14px">
+            <label>Descrizione</label>
+            <input type="text" name="descrizione" value="{{ canone.descrizione }}" maxlength="180" required placeholder="Es. Affitto ufficio">
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
+            <div>
+                <label>Verso</label>
+                <select name="tipo">
+                    <option value="pagamento" {{ canone.tipo.value == 'pagamento' ? 'selected' }}>Uscita (lo paghi)</option>
+                    <option value="incasso" {{ canone.tipo.value == 'incasso' ? 'selected' }}>Entrata (lo incassi)</option>
+                </select>
+            </div>
+            <div>
+                <label>Importo mensile (imponibile)</label>
+                <input type="text" name="importo" value="{{ canone.importo != '0' ? canone.importo|number_format(2, ',', '.') : '' }}" placeholder="€ 0,00" required>
+            </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
+            <div>
+                <label>Inizio</label>
+                <input type="date" name="data_inizio" value="{{ canone.dataInizio ? canone.dataInizio|date('Y-m-d') : 'now'|date('Y-m-01') }}" required>
+            </div>
+            <div>
+                <label>Fine <small class="muted">(vuota = in corso)</small></label>
+                <input type="date" name="data_fine" value="{{ canone.dataFine ? canone.dataFine|date('Y-m-d') }}">
+            </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:end;margin-bottom:14px">
+            <label style="display:flex;align-items:center;gap:8px;margin:0;padding:10px 0">
+                <input type="checkbox" name="con_iva" value="1" {{ canone.conIva ? 'checked' }}> Soggetto a IVA
+            </label>
+            <div>
+                <label>Aliquota %</label>
+                <select name="iva">
+                    {% for aliquota in ['22', '10', '5', '4'] %}
+                        <option value="{{ aliquota }}" {{ canone.iva + 0 == aliquota + 0 ? 'selected' }}>{{ aliquota }}%</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-bottom:18px">
+            <div>
+                <label>Categoria</label>
+                <select name="categoria">
+                    <option value="">—</option>
+                    {% for c in categorie %}<option value="{{ c.id }}" {{ canone.categoria and canone.categoria.id == c.id ? 'selected' }}>{{ c.tipo.label }} · {{ c.nome }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label>Conto</label>
+                <select name="conto">
+                    <option value="">—</option>
+                    {% for c in conti %}<option value="{{ c.id }}" {{ canone.conto and canone.conto.id == c.id ? 'selected' }}>{{ c.nome }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label>Metodo</label>
+                <select name="metodo">
+                    <option value="">—</option>
+                    {% for m in metodi %}<option value="{{ m.id }}" {{ canone.metodo and canone.metodo.id == m.id ? 'selected' }}>{{ m.nome }}</option>{% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+            <a class="btn" href="{{ path('app_contabilita_canoni') }}">Annulla</a>
+            <button type="submit" class="btn btn-primary">Salva</button>
+        </div>
+    </form>
+
+    {% if not is_nuovo %}
+        <form method="post" action="{{ path('app_contabilita_canone_elimina', {id: canone.id}) }}" style="margin-top:14px;text-align:right"
+              onsubmit="return confirm('Eliminare il canone?')">
+            <input type="hidden" name="_token" value="{{ csrf_token('canone_elimina_' ~ canone.id) }}">
+            <button type="submit" class="btn" style="color:var(--danger)">Elimina canone</button>
+        </form>
+    {% endif %}
+</div>
+{% endblock %}

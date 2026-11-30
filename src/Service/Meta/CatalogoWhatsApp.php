@@ -37,6 +37,17 @@ class CatalogoWhatsApp
         return $this->token !== '' && $this->catalogId !== '';
     }
 
+    public function getCatalogId(): string
+    {
+        return $this->catalogId;
+    }
+
+    /** La voce è (o sarà alla prossima sync) nel catalogo WhatsApp. */
+    public function inCatalogo(Offerta $offerta): bool
+    {
+        return $this->pubblicabile($offerta) && !$this->scaduta($offerta);
+    }
+
     /** Pubblicabile = ha i campi che Meta esige: titolo, prezzo e immagine. */
     public function pubblicabile(Offerta $offerta): bool
     {

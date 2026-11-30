@@ -44,6 +44,7 @@ security:
         - { path: ^/webhook, roles: PUBLIC_ACCESS }
         - { path: ^/c/, roles: PUBLIC_ACCESS }   # landing pubbliche delle campagne
         - { path: ^/privacy$, roles: PUBLIC_ACCESS } # informativa richiesta dall'App Review Meta
+        - { path: ^/cancellazione-dati$, roles: PUBLIC_ACCESS } # data deletion instructions (campo obbligatorio dell'app Meta)
         - { path: ^/, roles: ROLE_USER }
 
 when@test:

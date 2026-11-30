@@ -137,15 +137,72 @@ class AppFixtures extends Fixture
             ->setDataScadenza(new \DateTimeImmutable('+7 days'))->setAssegnatario($giulia));
 
         // ---- Rubrica fornitori ----
+        $fornitori = [];
         foreach ([
             ['Giramondo Tour Operator', 'Tour operator', 'Paolo Neri', 'booking@giramondo.example', '0805551234'],
             ['Alpitour World', 'Tour operator', null, 'agenzie@alpitour.example', null],
             ['SkyFly Airlines', 'Compagnia aerea', 'Ufficio gruppi', 'gruppi@skyfly.example', '0699887766'],
             ['Nova Assicurazioni Viaggio', 'Assicurazioni', 'Laura Bruni', 'polizze@nova.example', '0287654321'],
         ] as [$ragione, $tipo, $referente, $email, $telefono]) {
-            $manager->persist((new Fornitore())
+            $fornitore = (new Fornitore())
                 ->setRagioneSociale($ragione)->setTipo($tipo)
-                ->setReferente($referente)->setEmail($email)->setTelefono($telefono));
+                ->setReferente($referente)->setEmail($email)->setTelefono($telefono);
+            $manager->persist($fornitore);
+            $fornitori[$ragione] = $fornitore;
+        }
+
+        // ---- Contabilità: conti, categorie, metodi, canoni, prima nota ----
+        $banca = (new \App\Entity\Conto())->setNome('Banca Intesa ··4521')
+            ->setSaldoIniziale('12000.00', new \DateTimeImmutable('first day of january this year'));
+        $cassa = (new \App\Entity\Conto())->setNome('Cassa agenzia');
+        $manager->persist($banca);
+        $manager->persist($cassa);
+
+        $categorie = [];
+        foreach ([
+            [\App\Enum\TipoMovimento::INCASSO, 'Incassi pratiche'],
+            [\App\Enum\TipoMovimento::INCASSO, 'Commissioni tour operator'],
+            [\App\Enum\TipoMovimento::PAGAMENTO, 'Fornitori viaggi'],
+            [\App\Enum\TipoMovimento::PAGAMENTO, 'Sede e utenze'],
+            [\App\Enum\TipoMovimento::PAGAMENTO, 'Marketing'],
+            [\App\Enum\TipoMovimento::PAGAMENTO, 'Software e portali'],
+        ] as $i => [$tipo, $nome]) {
+            $categoria = (new \App\Entity\CategoriaMovimento($tipo, $nome))->setOrdine($i);
+            $manager->persist($categoria);
+            $categorie[$nome] = $categoria;
+        }
+
+        $metodi = [];
+        foreach (['Bonifico', 'POS', 'Contanti', 'Carta'] as $nomeMetodo) {
+            $metodo = new \App\Entity\MetodoPagamento($nomeMetodo);
+            $manager->persist($metodo);
+            $metodi[$nomeMetodo] = $metodo;
+        }
+
+        $manager->persist((new \App\Entity\Canone())
+            ->setDescrizione('Affitto ufficio')->setImporto('950.00')->setConIva(true)
+            ->setDataInizio(new \DateTimeImmutable('first day of january this year'))
+            ->setCategoria($categorie['Sede e utenze'])->setConto($banca)->setMetodo($metodi['Bonifico']));
+        $manager->persist((new \App\Entity\Canone())
+            ->setDescrizione('Gestionale e portali')->setImporto('120.00')->setConIva(true)
+            ->setDataInizio(new \DateTimeImmutable('first day of january this year'))
+            ->setCategoria($categorie['Software e portali'])->setConto($banca)->setMetodo($metodi['Carta']));
+
+        foreach ([
+            // [giorni fa, tipo, descrizione, imponibile, iva, categoria, conto, metodo, fornitore, vendita]
+            [10, \App\Enum\TipoMovimento::INCASSO, 'Acconto 25% · Crociera Mediterraneo', '800.00', '0', 'Incassi pratiche', $banca, 'Bonifico', null, $vendita],
+            [18, \App\Enum\TipoMovimento::INCASSO, 'Commissione Giramondo · pratica Sharm', '240.00', '22', 'Commissioni tour operator', $banca, 'Bonifico', 'Giramondo Tour Operator', null],
+            [8, \App\Enum\TipoMovimento::PAGAMENTO, 'Acconto fornitore crociera', '1390.00', '0', 'Fornitori viaggi', $banca, 'Bonifico', 'Giramondo Tour Operator', $vendita],
+            [25, \App\Enum\TipoMovimento::PAGAMENTO, 'Affitto ufficio · mese scorso', '950.00', '22', 'Sede e utenze', $banca, 'Bonifico', null, null],
+            [5, \App\Enum\TipoMovimento::PAGAMENTO, 'Campagne Meta · lead gen', '350.00', '22', 'Marketing', $banca, 'Carta', null, null],
+            [3, \App\Enum\TipoMovimento::PAGAMENTO, 'Utenze e connettività', '180.00', '22', 'Sede e utenze', $banca, 'Bonifico', null, null],
+        ] as [$giorniFa, $tipo, $descr, $imponibile, $iva, $nomeCategoria, $conto, $nomeMetodo, $nomeFornitore, $venditaRef]) {
+            $manager->persist((new \App\Entity\Movimento())
+                ->setData(new \DateTimeImmutable("-{$giorniFa} days"))
+                ->setTipo($tipo)->setDescrizione($descr)->setImporto($imponibile)->setIva($iva)
+                ->setCategoria($categorie[$nomeCategoria])->setConto($conto)->setMetodo($metodi[$nomeMetodo])
+                ->setFornitore(null !== $nomeFornitore ? $fornitori[$nomeFornitore] : null)
+                ->setVendita($venditaRef));
         }
 
         // ---- Libreria destinazioni (immagini demo in public/uploads/destinazioni) ----

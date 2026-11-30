@@ -11,6 +11,7 @@
         {% set inSales = _route starts with 'app_lead' or _route starts with 'app_preventivo' or _route starts with 'app_vendita' or _route starts with 'app_attivita' %}
         {% set inPortale = _route starts with 'app_tema' or _route starts with 'app_tipologia' or _route starts with 'app_destinazione' or _route starts with 'app_touroperator' or _route starts with 'app_offerta' %}
         {% set inCreator = _route starts with 'app_campagna' or _route starts with 'app_creator' %}
+        {% set inContabilita = _route starts with 'app_contabilita' %}
         <nav class="nav">
             <a href="{{ path('app_dashboard') }}" class="{{ _route == 'app_dashboard' ? 'active' }}">
                 <span class="ic">▚</span> Dashboard
@@ -40,6 +41,18 @@
                     </a>
                     <a href="{{ path('app_vendita_index') }}" class="{{ _route starts with 'app_vendita' ? 'active' }}">
                         <span class="ic">⬡</span> Vendite
+                    </a>
+                </div>
+            </details>
+
+            <details data-nav="contabilita" {{ inContabilita ? 'open' }}>
+                <summary>Contabilità <span class="chev">▸</span></summary>
+                <div class="nav-group-body">
+                    <a href="{{ path('app_contabilita_prima_nota') }}" class="{{ _route starts with 'app_contabilita_prima_nota' or _route starts with 'app_contabilita_movimento' ? 'active' }}">
+                        <span class="ic">≣</span> Prima nota
+                    </a>
+                    <a href="{{ path('app_contabilita_canoni') }}" class="{{ _route starts with 'app_contabilita_canon' ? 'active' }}">
+                        <span class="ic">⟳</span> Canoni
                     </a>
                 </div>
             </details>

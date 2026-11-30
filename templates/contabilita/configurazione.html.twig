@@ -1,0 +1,107 @@
+{% extends 'app.html.twig' %}
+
+{% block title %}Configurazione contabilità · Passpartour{% endblock %}
+{% block page_title %}Contabilità · Configurazione{% endblock %}
+
+{% block main %}
+<p style="margin:0 0 14px"><a href="{{ path('app_contabilita_prima_nota') }}" style="color:var(--cyan)">‹ Prima nota</a></p>
+
+<div class="grid" style="grid-template-columns:1fr 1fr;align-items:start">
+
+    <div class="card card-pad">
+        <h2 style="font-size:15px;margin-bottom:4px">Conti</h2>
+        <p class="muted" style="margin:0 0 12px;font-size:13px">Banche e cassa dell'agenzia. Il saldo iniziale è quanto c'era prima dei movimenti registrati qui.</p>
+        <table class="grid-table" style="margin-bottom:14px">
+            <tbody>
+            {% for c in conti %}
+                <tr>
+                    <td>
+                        <strong>{{ c.nome }}</strong>
+                        {% if c.iban %}<div class="muted" style="font-size:12px">{{ c.iban }}</div>{% endif %}
+                    </td>
+                    <td class="muted" style="text-align:right;white-space:nowrap">
+                        {% if c.saldoIniziale is not null %}€ {{ c.saldoIniziale|number_format(2, ',', '.') }}{% if c.saldoInizialeAl %} al {{ c.saldoInizialeAl|date('d/m/Y') }}{% endif %}{% endif %}
+                    </td>
+                    <td style="text-align:right;width:40px">
+                        <form method="post" action="{{ path('app_contabilita_conto_elimina', {id: c.id}) }}" onsubmit="return confirm('Rimuovere il conto? I movimenti restano, senza conto.')">
+                            <input type="hidden" name="_token" value="{{ csrf_token('conto_elimina_' ~ c.id) }}">
+                            <button type="submit" class="btn" style="padding:4px 9px;color:var(--danger)">✕</button>
+                        </form>
+                    </td>
+                </tr>
+            {% else %}
+                <tr><td class="muted">Nessun conto.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        <form method="post" action="{{ path('app_contabilita_conto_aggiungi') }}" style="display:grid;gap:8px">
+            <input type="hidden" name="_token" value="{{ csrf_token('conto_aggiungi') }}">
+            <input type="text" name="nome" placeholder="Nome (es. Banca Intesa ··4521)" maxlength="120" required>
+            <input type="text" name="iban" placeholder="IBAN (facoltativo)" maxlength="34">
+            <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px">
+                <input type="text" name="saldo_iniziale" placeholder="Saldo iniziale €">
+                <input type="date" name="saldo_al" title="Saldo iniziale al giorno">
+                <button type="submit" class="btn btn-primary">Aggiungi</button>
+            </div>
+        </form>
+    </div>
+
+    <div style="display:grid;gap:16px">
+        <div class="card card-pad">
+            <h2 style="font-size:15px;margin-bottom:4px">Categorie</h2>
+            <p class="muted" style="margin:0 0 12px;font-size:13px">Il piano dei conti: a cosa si imputano entrate e uscite.</p>
+            <table class="grid-table" style="margin-bottom:14px">
+                <tbody>
+                {% for c in categorie %}
+                    <tr>
+                        <td><span class="badge {{ c.tipo.value == 'incasso' ? 'badge-vinto' : 'badge-perso' }}">{{ c.tipo.label }}</span></td>
+                        <td style="font-weight:600">{{ c.nome }}</td>
+                        <td style="text-align:right;width:40px">
+                            <form method="post" action="{{ path('app_contabilita_categoria_elimina', {id: c.id}) }}" onsubmit="return confirm('Rimuovere la categoria?')">
+                                <input type="hidden" name="_token" value="{{ csrf_token('categoria_elimina_' ~ c.id) }}">
+                                <button type="submit" class="btn" style="padding:4px 9px;color:var(--danger)">✕</button>
+                            </form>
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr><td class="muted">Nessuna categoria.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            <form method="post" action="{{ path('app_contabilita_categoria_aggiungi') }}" style="display:grid;grid-template-columns:auto 1fr auto;gap:8px">
+                <input type="hidden" name="_token" value="{{ csrf_token('categoria_aggiungi') }}">
+                <select name="tipo"><option value="incasso">Entrata</option><option value="pagamento" selected>Uscita</option></select>
+                <input type="text" name="nome" placeholder="Nome categoria" maxlength="120" required>
+                <button type="submit" class="btn btn-primary">Aggiungi</button>
+            </form>
+        </div>
+
+        <div class="card card-pad">
+            <h2 style="font-size:15px;margin-bottom:4px">Metodi di pagamento</h2>
+            <p class="muted" style="margin:0 0 12px;font-size:13px">Bonifico, contanti, POS, carta…</p>
+            <table class="grid-table" style="margin-bottom:14px">
+                <tbody>
+                {% for m in metodi %}
+                    <tr>
+                        <td style="font-weight:600">{{ m.nome }}</td>
+                        <td style="text-align:right;width:40px">
+                            <form method="post" action="{{ path('app_contabilita_metodo_elimina', {id: m.id}) }}" onsubmit="return confirm('Rimuovere il metodo?')">
+                                <input type="hidden" name="_token" value="{{ csrf_token('metodo_elimina_' ~ m.id) }}">
+                                <button type="submit" class="btn" style="padding:4px 9px;color:var(--danger)">✕</button>
+                            </form>
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr><td class="muted">Nessun metodo.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            <form method="post" action="{{ path('app_contabilita_metodo_aggiungi') }}" style="display:grid;grid-template-columns:1fr auto;gap:8px">
+                <input type="hidden" name="_token" value="{{ csrf_token('metodo_aggiungi') }}">
+                <input type="text" name="nome" placeholder="Nome metodo" maxlength="120" required>
+                <button type="submit" class="btn btn-primary">Aggiungi</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

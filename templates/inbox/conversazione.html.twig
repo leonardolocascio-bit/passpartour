@@ -38,6 +38,18 @@
                     <button class="btn btn-primary" type="submit">Invia</button>
                 </form>
                 {% if conv.canale.value == 'whatsapp' %}
+                    {% if offerteCatalogo|default([]) is not empty %}
+                        <form method="post" action="{{ path('app_inbox_invia_offerta', {id: conv.id}) }}" style="display:flex;gap:10px;align-items:center;margin-top:10px">
+                            <input type="hidden" name="_token" value="{{ csrf_token('inbox_offerta_' ~ conv.id) }}">
+                            <select name="offerta_id" style="flex:1">
+                                {% for o in offerteCatalogo %}
+                                    <option value="{{ o.id }}">{{ o.titolo }}{% if o.prezzoDa %} — da {{ o.prezzoDa }} {{ o.valuta }}{% endif %}</option>
+                                {% endfor %}
+                            </select>
+                            <button class="btn" type="submit">📦 Invia card offerta</button>
+                        </form>
+                        <small class="muted">La card mostra foto, titolo e prezzo dal catalogo WhatsApp collegato.</small>
+                    {% endif %}
                     <small class="muted">Nota: WhatsApp accetta risposte libere solo entro 24 ore dall'ultimo messaggio del cliente; oltre, serve un template approvato.</small>
                 {% endif %}
             {% else %}

@@ -1,0 +1,127 @@
+{% extends 'app.html.twig' %}
+
+{% block title %}{{ is_nuovo ? 'Nuovo movimento' : 'Movimento' }} · Passpartour{% endblock %}
+{% block page_title %}Contabilità · {{ is_nuovo ? 'Nuovo movimento' : 'Movimento' }}{% endblock %}
+
+{% block main %}
+<p style="margin:0 0 14px"><a href="{{ path('app_contabilita_prima_nota') }}" style="color:var(--cyan)">‹ Prima nota</a></p>
+
+<div class="card card-pad" style="max-width:640px">
+    <h2 style="font-size:17px;margin-bottom:14px">{{ is_nuovo ? 'Nuovo movimento' : 'Modifica movimento' }}</h2>
+
+    {% for errore in errori %}
+        <div class="field-error" style="margin-bottom:8px">{{ errore }}</div>
+    {% endfor %}
+
+    {% set tipoSel = movimento.tipo.value %}
+    <form method="post">
+        <input type="hidden" name="_token" value="{{ csrf_token('movimento_salva') }}">
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px;background:#eef2f7;border-radius:10px;padding:3px;margin-bottom:16px">
+            <label style="margin:0;text-align:center">
+                <input type="radio" name="tipo" value="pagamento" {{ tipoSel == 'pagamento' ? 'checked' }} style="display:none" onchange="evidenziaTipo()">
+                <span class="tipo-tab" data-tipo="pagamento" style="display:block;padding:9px;border-radius:8px;font-weight:700;cursor:pointer">Uscita</span>
+            </label>
+            <label style="margin:0;text-align:center">
+                <input type="radio" name="tipo" value="incasso" {{ tipoSel == 'incasso' ? 'checked' }} style="display:none" onchange="evidenziaTipo()">
+                <span class="tipo-tab" data-tipo="incasso" style="display:block;padding:9px;border-radius:8px;font-weight:700;cursor:pointer">Entrata</span>
+            </label>
+        </div>
+
+        <div style="margin-bottom:14px">
+            <label>Descrizione</label>
+            <input type="text" name="descrizione" value="{{ movimento.descrizione }}" maxlength="200" required placeholder="Es. Acconto pratica Maldive">
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
+            <div>
+                <label>Data</label>
+                <input type="date" name="data" value="{{ movimento.data ? movimento.data|date('Y-m-d') : 'now'|date('Y-m-d') }}" required>
+            </div>
+            <div>
+                <label>Imponibile</label>
+                <input type="text" name="importo" value="{{ movimento.importo != '0' ? movimento.importo|number_format(2, ',', '.') : '' }}" placeholder="€ 0,00" required>
+            </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
+            <div>
+                <label>IVA %</label>
+                <select name="iva">
+                    {% for aliquota in ['22', '10', '5', '4', '0'] %}
+                        <option value="{{ aliquota }}" {{ movimento.iva + 0 == aliquota + 0 ? 'selected' }}>{{ aliquota }}%</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label>Conto</label>
+                <select name="conto">
+                    <option value="">—</option>
+                    {% for c in conti %}<option value="{{ c.id }}" {{ movimento.conto and movimento.conto.id == c.id ? 'selected' }}>{{ c.nome }}</option>{% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div style="margin-bottom:14px">
+            <label>Categoria</label>
+            <select name="categoria">
+                <option value="">—</option>
+                {% for c in categorie %}
+                    <option value="{{ c.id }}" data-tipo="{{ c.tipo.value }}" {{ movimento.categoria and movimento.categoria.id == c.id ? 'selected' }}>{{ c.tipo.label }} · {{ c.nome }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
+            <div>
+                <label>Metodo</label>
+                <select name="metodo">
+                    <option value="">—</option>
+                    {% for m in metodi %}<option value="{{ m.id }}" {{ movimento.metodo and movimento.metodo.id == m.id ? 'selected' }}>{{ m.nome }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label>Fornitore</label>
+                <select name="fornitore">
+                    <option value="">—</option>
+                    {% for f in fornitori %}<option value="{{ f.id }}" {{ movimento.fornitore and movimento.fornitore.id == f.id ? 'selected' }}>{{ f.ragioneSociale }}</option>{% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div style="margin-bottom:18px">
+            <label>Pratica di vendita <small class="muted">(facoltativa)</small></label>
+            <select name="vendita">
+                <option value="">—</option>
+                {% for v in vendite %}<option value="{{ v.id }}" {{ movimento.vendita and movimento.vendita.id == v.id ? 'selected' }}>{{ v.titolo }}</option>{% endfor %}
+            </select>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+            <a class="btn" href="{{ path('app_contabilita_prima_nota') }}">Annulla</a>
+            <button type="submit" class="btn btn-primary">Registra</button>
+        </div>
+    </form>
+
+    {% if not is_nuovo %}
+        <form method="post" action="{{ path('app_contabilita_movimento_elimina', {id: movimento.id}) }}" style="margin-top:14px;text-align:right"
+              onsubmit="return confirm('Eliminare il movimento?')">
+            <input type="hidden" name="_token" value="{{ csrf_token('movimento_elimina_' ~ movimento.id) }}">
+            <button type="submit" class="btn" style="color:var(--danger)">Elimina movimento</button>
+        </form>
+    {% endif %}
+</div>
+
+<script>
+function evidenziaTipo() {
+    const sel = document.querySelector('input[name="tipo"]:checked').value;
+    document.querySelectorAll('.tipo-tab').forEach((t) => {
+        const on = t.dataset.tipo === sel;
+        t.style.background = on ? '#fff' : 'transparent';
+        t.style.boxShadow = on ? '0 1px 2px rgba(18,58,114,.12)' : 'none';
+        t.style.color = on ? 'var(--ink)' : 'var(--muted)';
+    });
+}
+evidenziaTipo();
+</script>
+{% endblock %}

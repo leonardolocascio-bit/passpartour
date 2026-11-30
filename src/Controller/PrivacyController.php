@@ -18,4 +18,14 @@ class PrivacyController extends AbstractController
     {
         return $this->render('privacy/index.html.twig');
     }
+
+    /**
+     * Istruzioni di cancellazione dati: URL da indicare nel campo
+     * «Cancellazione dei dati» delle impostazioni di base dell'app Meta.
+     */
+    #[Route('/cancellazione-dati', name: 'app_cancellazione_dati')]
+    public function cancellazioneDati(): Response
+    {
+        return $this->render('privacy/cancellazione.html.twig');
+    }
 }

@@ -66,6 +66,52 @@ class MetaClient
     }
 
     /**
+     * Invia una card prodotto WhatsApp (interactive product message): in chat
+     * appare la voce del catalogo con foto, titolo e prezzo. Solo canale
+     * WhatsApp, e la voce deve esistere nel catalogo collegato alla WABA.
+     *
+     * @return array{ok:bool,id?:?string,errore?:string}
+     */
+    public function inviaProdotto(Conversazione $conversazione, string $catalogId, string $retailerId, string $testo = ''): array
+    {
+        if ($conversazione->getCanale() !== CanaleMessaggio::WHATSAPP) {
+            return ['ok' => false, 'errore' => 'Le card prodotto esistono solo su WhatsApp'];
+        }
+        if (!$this->puoInviare(CanaleMessaggio::WHATSAPP)) {
+            return ['ok' => false, 'errore' => 'Credenziali WhatsApp non configurate (vedi .env.local)'];
+        }
+
+        $interactive = [
+            'type' => 'product',
+            'action' => ['catalog_id' => $catalogId, 'product_retailer_id' => $retailerId],
+        ];
+        if ($testo !== '') {
+            $interactive['body'] = ['text' => $testo];
+        }
+
+        try {
+            $resp = $this->http->request('POST', self::GRAPH . '/' . $this->whatsappPhoneNumberId . '/messages', [
+                'auth_bearer' => $this->whatsappToken,
+                'json' => [
+                    'messaging_product' => 'whatsapp',
+                    'to' => $conversazione->getIdEsterno(),
+                    'type' => 'interactive',
+                    'interactive' => $interactive,
+                ],
+                'timeout' => 12,
+            ]);
+            $dati = $resp->toArray(false);
+            if ($resp->getStatusCode() >= 400) {
+                return ['ok' => false, 'errore' => $dati['error']['message'] ?? 'Errore WhatsApp Cloud API'];
+            }
+
+            return ['ok' => true, 'id' => $dati['messages'][0]['id'] ?? null];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'errore' => $e->getMessage()];
+        }
+    }
+
+    /**
      * Invia un messaggio di testo al contatto della conversazione.
      * @return array{ok:bool,id?:?string,errore?:string}
      */

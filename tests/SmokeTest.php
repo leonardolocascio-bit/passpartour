@@ -21,6 +21,7 @@ class SmokeTest extends WebTestCase
             '/', '/lead', '/lead/lista', '/agenda', '/automazioni', '/preventivi', '/offerte', '/destinazioni', '/campagne', '/clienti', '/impostazioni',
             '/agenda/calendario/giorno', '/agenda/calendario/settimana', '/agenda/calendario/mese', '/agenda/calendario/anno',
             '/vendite', '/fornitori', '/fornitori/nuovo', '/tour-operator', '/tour-operator/nuovo',
+            '/contabilita/prima-nota', '/contabilita/movimenti/nuovo', '/contabilita/canoni', '/contabilita/canoni/nuovo', '/contabilita/configurazione',
             '/creator-studio/editor/video', '/creator-studio/editor/content', '/creator-studio/editor/print',
             '/creator-studio/archivio/digital', '/creator-studio/archivio/print', '/creator-studio/media-kit',
         ];
@@ -45,6 +46,15 @@ class SmokeTest extends WebTestCase
         $client->request('GET', '/privacy');
         self::assertResponseIsSuccessful('L\'informativa privacy deve essere pubblica');
         self::assertSelectorTextContains('h1', 'Informativa sulla privacy');
+    }
+
+    public function testCancellazioneDatiPubblicaSenzaAutenticazione(): void
+    {
+        // Campo «Cancellazione dei dati» dell'app Meta: URL pubblico con le istruzioni.
+        $client = static::createClient();
+        $client->request('GET', '/cancellazione-dati');
+        self::assertResponseIsSuccessful('Le istruzioni di cancellazione dati devono essere pubbliche');
+        self::assertSelectorTextContains('h1', 'Cancellazione dei dati');
     }
 
     public function testHomeRichiedeAutenticazione(): void

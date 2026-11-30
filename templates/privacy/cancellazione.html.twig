@@ -1,0 +1,45 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Cancellazione dei dati · Passpartour Viaggi{% endblock %}
+
+{% block body %}
+<div style="max-width:860px;margin:0 auto;padding:0 16px 60px">
+
+    <div style="border-radius:0 0 16px 16px;background:linear-gradient(135deg,var(--navy),var(--cyan));padding:34px 32px;color:#fff;margin-bottom:28px">
+        <img src="{{ asset('images/passpartour-white.png') }}" alt="Passpartour" style="height:34px;display:block;margin-bottom:16px">
+        <h1 style="margin:0;font-size:30px;font-weight:900">Cancellazione dei dati</h1>
+        <div style="opacity:.85;margin-top:6px">Data Deletion Instructions · Passpartour Viaggi</div>
+    </div>
+
+    <div class="card" style="padding:28px 30px;line-height:1.65">
+        <p>
+            Se ci hai contattato tramite <strong>WhatsApp, Messenger, Instagram Direct, email</strong> o uno dei
+            nostri moduli di richiesta informazioni e desideri che i tuoi dati vengano cancellati dai nostri
+            sistemi, puoi richiederlo in qualsiasi momento. La cancellazione riguarda le conversazioni, i dati di
+            contatto e le richieste di preventivo registrate nel nostro gestionale.
+        </p>
+
+        <h2>Come richiedere la cancellazione</h2>
+        <ol>
+            <li>Scrivi a <a href="mailto:info@passpartourviaggi.com">info@passpartourviaggi.com</a> con oggetto «Cancellazione dati»;</li>
+            <li>indica il <strong>canale</strong> con cui ci hai contattato (WhatsApp, Messenger, Instagram, email o modulo web) e l'<strong>identificativo</strong> usato (numero di telefono, nome del profilo o indirizzo email);</li>
+            <li>in alternativa, puoi inviare la richiesta direttamente nella chat del canale con cui ci hai scritto.</li>
+        </ol>
+
+        <h2>Cosa succede dopo</h2>
+        <p>
+            Verificata l'identità del richiedente, cancelliamo le conversazioni e i dati associati entro
+            <strong>30 giorni</strong> e ti inviamo conferma dell'avvenuta cancellazione. Restano esclusi i soli
+            dati che siamo tenuti a conservare per obblighi di legge (ad esempio la documentazione contrattuale e
+            fiscale dei viaggi acquistati), conservati per i termini previsti dalla normativa.
+        </p>
+
+        <p>
+            I dati trattati dalle piattaforme di Meta (WhatsApp, Facebook, Instagram) sono gestiti anche dalle
+            rispettive informative: per la loro cancellazione presso Meta fai riferimento agli strumenti delle
+            singole piattaforme. Per ogni dettaglio sul trattamento consulta la nostra
+            <a href="{{ path('app_privacy') }}">informativa privacy</a>.
+        </p>
+    </div>
+</div>
+{% endblock %}

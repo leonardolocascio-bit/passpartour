@@ -1,0 +1,114 @@
+{% extends 'app.html.twig' %}
+
+{% block title %}Prima nota · Passpartour{% endblock %}
+{% block page_title %}Contabilità · Prima nota{% endblock %}
+
+{% block main %}
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <form method="get" style="display:inline">
+            {% for k, v in {'tipo': verso, 'conto': conto_id, 'categoria': categoria_id, 'q': cerca} %}
+                {% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}
+            {% endfor %}
+            <select name="anno" onchange="this.form.submit()" style="padding:6px 10px;border:1px solid var(--line);border-radius:20px;font-weight:600;font-size:13px;background:#fff">
+                {% for a in anni %}<option value="{{ a }}" {{ a == anno ? 'selected' }}>Anno {{ a }}</option>{% endfor %}
+            </select>
+        </form>
+        {% for chiave, etichetta in {'tutti': 'Tutti', 'entrate': 'Entrate', 'uscite': 'Uscite'} %}
+            <a class="chip {{ verso == chiave ? 'chip--on' }}"
+               href="{{ path('app_contabilita_prima_nota', {anno: anno, tipo: chiave, conto: conto_id ?: null, categoria: categoria_id ?: null, q: cerca ?: null}) }}">{{ etichetta }}</a>
+        {% endfor %}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn" href="{{ path('app_contabilita_canoni') }}">Canoni</a>
+        <a class="btn" href="{{ path('app_contabilita_configurazione') }}">Configurazione</a>
+        <a class="btn" href="{{ path('app_contabilita_prima_nota', app.request.query.all|merge({esporta: 'csv'})) }}">Esporta</a>
+        <a class="btn btn-primary" href="{{ path('app_contabilita_movimento_nuovo') }}">+ Movimento</a>
+    </div>
+</div>
+
+<div class="grid" style="grid-template-columns:repeat(4, 1fr);margin-bottom:16px">
+    <div class="card stat">
+        <div class="label">Entrate</div>
+        <div class="value">€ {{ entrate|number_format(0, ',', '.') }}</div>
+    </div>
+    <div class="card stat">
+        <div class="label">Uscite</div>
+        <div class="value">€ {{ uscite|number_format(0, ',', '.') }}</div>
+    </div>
+    <div class="card stat">
+        <div class="label">Saldo</div>
+        <div class="value" style="color:var(--{{ saldo >= 0 ? 'ok' : 'danger' }})">€ {{ saldo|number_format(0, ',', '.') }}</div>
+    </div>
+    <div class="card stat">
+        <div class="label">Movimenti</div>
+        <div class="value">{{ movimenti|length }}</div>
+    </div>
+</div>
+
+<form method="get" class="grid" style="grid-template-columns:1fr 1fr 1.4fr;margin-bottom:16px">
+    <input type="hidden" name="anno" value="{{ anno }}">
+    <input type="hidden" name="tipo" value="{{ verso }}">
+    <div>
+        <label style="display:block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:5px">Conto</label>
+        <select name="conto" onchange="this.form.submit()" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#fff;font-family:inherit;font-size:14px">
+            <option value="">Tutti i conti</option>
+            {% for c in conti %}<option value="{{ c.id }}" {{ c.id == conto_id ? 'selected' }}>{{ c.nome }}</option>{% endfor %}
+        </select>
+    </div>
+    <div>
+        <label style="display:block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:5px">Categoria</label>
+        <select name="categoria" onchange="this.form.submit()" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#fff;font-family:inherit;font-size:14px">
+            <option value="">Tutte le categorie</option>
+            {% for c in categorie %}<option value="{{ c.id }}" {{ c.id == categoria_id ? 'selected' }}>{{ c.tipo.label }} · {{ c.nome }}</option>{% endfor %}
+        </select>
+    </div>
+    <div>
+        <label style="display:block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:5px">Cerca</label>
+        <input type="search" name="q" value="{{ cerca }}" placeholder="Descrizione o controparte" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;font-family:inherit;font-size:14px">
+    </div>
+</form>
+
+<div class="card">
+    <div class="card-pad" style="padding-bottom:0">
+        <h2 style="font-size:15px">Movimenti · {{ anno }}</h2>
+    </div>
+    <table class="grid-table">
+        <thead>
+            <tr>
+                <th>Data</th><th>Descrizione</th><th>Controparte</th><th>Categoria</th><th>Conto</th>
+                <th style="text-align:right">Imponibile</th><th style="text-align:right">IVA</th><th style="text-align:right">Lordo</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for m in movimenti %}
+            <tr>
+                <td class="muted" style="white-space:nowrap">{{ m.data|date('d/m') }}</td>
+                <td><a href="{{ path('app_contabilita_movimento', {id: m.id}) }}" style="font-weight:600">{{ m.descrizione }}</a></td>
+                <td class="muted">{{ m.controparte ?? '—' }}</td>
+                <td class="muted">{{ m.categoria ? m.categoria.nome : '—' }}</td>
+                <td class="muted">{{ m.conto ? m.conto.nome : '—' }}</td>
+                <td style="text-align:right">€ {{ m.importo|number_format(0, ',', '.') }}</td>
+                <td style="text-align:right" class="muted">{{ m.importoIva > 0 ? '€ ' ~ m.importoIva|number_format(0, ',', '.') : '—' }}</td>
+                <td style="text-align:right;font-weight:700;color:var(--{{ m.tipo.value == 'incasso' ? 'ok' : 'danger' }})">
+                    {{ m.tipo.value == 'incasso' ? '+' : '−' }} € {{ m.lordo|number_format(0, ',', '.') }}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8" class="muted" style="text-align:center;padding:28px">Nessun movimento nel periodo. <a href="{{ path('app_contabilita_movimento_nuovo') }}" style="color:var(--cyan)">Registra il primo</a>.</td></tr>
+            {% endfor %}
+        </tbody>
+        {% if movimenti|length > 0 %}
+        <tfoot>
+            <tr style="background:#fafbfd">
+                <td></td>
+                <td colspan="6" style="font-weight:700">Saldo {{ anno }}</td>
+                <td style="text-align:right;font-weight:800;color:var(--{{ saldo >= 0 ? 'ok' : 'danger' }})">
+                    {{ saldo >= 0 ? '+' : '−' }} € {{ saldo|abs|number_format(0, ',', '.') }}
+                </td>
+            </tr>
+        </tfoot>
+        {% endif %}
+    </table>
+</div>
+{% endblock %}

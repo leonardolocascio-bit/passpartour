@@ -5,12 +5,14 @@ namespace App\Controller;
 use App\Entity\Conversazione;
 use App\Entity\Lead;
 use App\Entity\Messaggio;
+use App\Entity\Offerta;
 use App\Entity\Utente;
 use App\Enum\CanaleMessaggio;
 use App\Enum\DirezioneMessaggio;
 use App\Repository\ConversazioneRepository;
 use App\Service\LeadIntake\LeadData;
 use App\Service\LeadIntake\LeadIntakeService;
+use App\Service\Meta\CatalogoWhatsApp;
 use App\Service\Meta\InboxRealtime;
 use App\Service\Meta\MetaClient;
 use App\Enum\FonteLead;
@@ -267,6 +269,7 @@ class InboxController extends AbstractController
         Conversazione $conversazione,
         EntityManagerInterface $em,
         MetaClient $meta,
+        CatalogoWhatsApp $catalogo,
     ): Response {
         // aprire la conversazione azzera i non letti
         if ($conversazione->getNonLetti() > 0) {
@@ -276,12 +279,79 @@ class InboxController extends AbstractController
 
         $leadRecenti = $em->getRepository(Lead::class)->findBy([], ['createdAt' => 'DESC'], 100);
 
+        // card offerta: solo su WhatsApp, col catalogo configurato, e solo
+        // le offerte effettivamente a catalogo (prezzo+immagine, non scadute)
+        $offerteCatalogo = [];
+        if ($conversazione->getCanale() === CanaleMessaggio::WHATSAPP && $catalogo->isConfigured()) {
+            $offerteCatalogo = array_values(array_filter(
+                $em->getRepository(Offerta::class)->findBy([], ['createdAt' => 'DESC']),
+                fn (Offerta $o) => $catalogo->inCatalogo($o),
+            ));
+        }
+
         return $this->render('inbox/conversazione.html.twig', [
             'conv' => $conversazione,
             'puoInviare' => $conversazione->getCanale() === CanaleMessaggio::EMAIL
                 || $meta->puoInviare($conversazione->getCanale()),
             'leadRecenti' => $leadRecenti,
+            'offerteCatalogo' => $offerteCatalogo,
         ]);
+    }
+
+    /** Invia in chat la card di un'offerta dal catalogo WhatsApp. */
+    #[Route('/inbox/{id}/invia-offerta', name: 'app_inbox_invia_offerta', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function inviaOfferta(
+        Conversazione $conversazione,
+        Request $request,
+        MetaClient $meta,
+        CatalogoWhatsApp $catalogo,
+        EntityManagerInterface $em,
+        InboxRealtime $realtime,
+    ): Response {
+        $ritorno = $this->redirectToRoute('app_inbox_conversazione', ['id' => $conversazione->getId()]);
+
+        if (!$this->isCsrfTokenValid('inbox_offerta_' . $conversazione->getId(), (string) $request->request->get('_token'))) {
+            $this->addFlash('error', 'Sessione scaduta, riprova.');
+
+            return $ritorno;
+        }
+
+        $offerta = $em->getRepository(Offerta::class)->find((int) $request->request->get('offerta_id'));
+        if ($offerta === null || !$catalogo->isConfigured()) {
+            return $ritorno;
+        }
+        if (!$catalogo->inCatalogo($offerta)) {
+            $this->addFlash('error', 'Questa offerta non è nel catalogo WhatsApp: servono prezzo e immagine, e la validità non deve essere scaduta.');
+
+            return $ritorno;
+        }
+
+        $esito = $meta->inviaProdotto(
+            $conversazione,
+            $catalogo->getCatalogId(),
+            CatalogoWhatsApp::retailerId((int) $offerta->getId()),
+            trim((string) $request->request->get('testo', '')),
+        );
+        if (!$esito['ok']) {
+            $this->addFlash('error', 'Invio non riuscito: ' . ($esito['errore'] ?? 'errore sconosciuto'));
+
+            return $ritorno;
+        }
+
+        $utente = $this->getUser();
+        $testoRegistro = '[Offerta] ' . $offerta->getTitolo();
+        $messaggio = (new Messaggio())
+            ->setDirezione(DirezioneMessaggio::USCITA)
+            ->setTesto($testoRegistro)
+            ->setIdEsterno($esito['id'] ?? null)
+            ->setStato('inviato')
+            ->setAutore($utente instanceof Utente ? $utente : null);
+        $conversazione->addMessaggio($messaggio);
+        $conversazione->setAnteprima($testoRegistro)->setUltimoMessaggioAt(new \DateTimeImmutable());
+        $em->flush();
+        $realtime->segnala($conversazione);
+
+        return $ritorno;
     }
 
     #[Route('/inbox/{id}/rispondi', name: 'app_inbox_rispondi', requirements: ['id' => '\d+'], methods: ['POST'])]

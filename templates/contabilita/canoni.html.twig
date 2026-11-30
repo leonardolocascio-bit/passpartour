@@ -1,0 +1,37 @@
+{% extends 'app.html.twig' %}
+
+{% block title %}Canoni ricorrenti · Passpartour{% endblock %}
+{% block page_title %}Contabilità · Canoni ricorrenti{% endblock %}
+
+{% block main %}
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px">
+    <p style="margin:0"><a href="{{ path('app_contabilita_prima_nota') }}" style="color:var(--cyan)">‹ Prima nota</a></p>
+    <a class="btn btn-primary" href="{{ path('app_contabilita_canone_nuovo') }}">+ Canone</a>
+</div>
+
+<div class="card">
+    <div class="card-pad" style="padding-bottom:0">
+        <h2 style="font-size:15px">Costi e ricavi fissi mensili</h2>
+        <p class="muted" style="margin:4px 0 0;font-size:13px">Alimentano le previsioni del cash flow nei mesi in cui sono attivi.</p>
+    </div>
+    <table class="grid-table">
+        <thead>
+            <tr><th>Descrizione</th><th>Verso</th><th>Categoria</th><th>Periodo</th><th style="text-align:right">Imponibile/mese</th><th style="text-align:right">Lordo/mese</th></tr>
+        </thead>
+        <tbody>
+            {% for c in canoni %}
+            <tr>
+                <td><a href="{{ path('app_contabilita_canone', {id: c.id}) }}" style="font-weight:600">{{ c.descrizione }}</a></td>
+                <td><span class="badge {{ c.eAttivo ? 'badge-vinto' : 'badge-perso' }}">{{ c.tipo.label }}</span></td>
+                <td class="muted">{{ c.categoria ? c.categoria.nome : '—' }}</td>
+                <td class="muted">{{ c.dataInizio|date('m/Y') }} → {{ c.dataFine ? c.dataFine|date('m/Y') : 'in corso' }}</td>
+                <td style="text-align:right">€ {{ c.importo|number_format(2, ',', '.') }}{{ c.conIva ? ' + IVA' }}</td>
+                <td style="text-align:right;font-weight:700">€ {{ c.totale|number_format(2, ',', '.') }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="muted" style="text-align:center;padding:28px">Nessun canone. <a href="{{ path('app_contabilita_canone_nuovo') }}" style="color:var(--cyan)">Aggiungi il primo</a> (affitto, gestionale, portali…).</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}
