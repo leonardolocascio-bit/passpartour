@@ -21,8 +21,19 @@
 > passo «Impostazioni dell'app» verde. Upload nei modali Meta senza picker
 > nativo: patchare HTMLInputElement.prototype.click per catturare l'input
 > creato al volo, appenderlo al DOM e usare file_upload dell'estensione.
-> MANCA SOLO: screencast dell'utente da caricare sugli 11 blocchi «Uso
-> consentito», poi l'invio finale (click dell'utente).
+> SCREENCAST PRONTO (30/11 pomeriggio): registrato dal CRM live (GIF del
+> browser → MP4 via ffmpeg, 73s, 1280px, h264+aac 30fps) — file in
+> `~/Desktop/screencast-passpartour-crm.mp4` e `var/screencast-std.mp4`;
+> inviato anche in chat. Contenuto: inbox → risposta WhatsApp → card
+> offerta dal catalogo (sbloccata: serviva `app:catalogo:sincronizza` DAL
+> COLLAUDO, gli id retailer erano quelli del DB locale; le voci nuove
+> diventano attive dopo ~6 minuti) → risposta Messenger.
+> ULTIMO PASSO RIMASTO: caricare l'MP4 sugli 11 blocchi «Uso consentito»
+> della submission — il widget video di Meta accetta SOLO il file picker
+> nativo (gli inserimenti programmatici falliscono con errore generico),
+> quindi servono gli 11 click dell'utente davanti al Mac: per ogni blocco
+> «Inizia» → «Carica file» → scegliere l'MP4 → Salva. Poi rilettura e
+> «Invia per l'analisi» (click dell'utente).
 
 > **ESITO (30/11/2026): APP PUBBLICATA SENZA APP REVIEW.** La pratica descritta
 > sotto NON è servita: l'Advanced Access (e la relativa review) riguarda le app
