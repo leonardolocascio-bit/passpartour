@@ -277,6 +277,11 @@ class MetaInboxService
         $conv->setAnteprima($testo)->setUltimoMessaggioAt($quando);
         if ($direzione === DirezioneMessaggio::ENTRATA) {
             $conv->incrementaNonLetti();
+        } else {
+            // qui le USCITE arrivano solo dal webhook (echo): qualcuno ha risposto
+            // dal telefono/WhatsApp Web o da un'app Meta → conversazione presa in
+            // carico, il pallino non letti si spegne anche sul CRM
+            $conv->segnaLetta($conv->getCanale() === CanaleMessaggio::WHATSAPP ? 'telefono/Web' : 'app Meta', $quando);
         }
 
         return $messaggio;

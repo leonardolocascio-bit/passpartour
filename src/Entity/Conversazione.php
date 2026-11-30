@@ -49,6 +49,13 @@ class Conversazione
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $oggetto = null;
 
+    /** Chi ha azzerato i non letti l'ultima volta: nome operatore CRM, oppure «telefono/Web» / «app Meta» quando la risposta è arrivata da fuori. */
+    #[ORM\Column(length: 80, nullable: true)]
+    private ?string $lettaDa = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $lettaAt = null;
+
     #[ORM\Column]
     private \DateTimeImmutable $ultimoMessaggioAt;
 
@@ -160,6 +167,26 @@ class Conversazione
     public function incrementaNonLetti(): static
     {
         ++$this->nonLetti;
+
+        return $this;
+    }
+
+    public function getLettaDa(): ?string
+    {
+        return $this->lettaDa;
+    }
+
+    public function getLettaAt(): ?\DateTimeImmutable
+    {
+        return $this->lettaAt;
+    }
+
+    /** Registra chi ha preso in carico la conversazione azzerando i non letti. */
+    public function segnaLetta(string $da, ?\DateTimeImmutable $quando = null): static
+    {
+        $this->lettaDa = mb_substr($da, 0, 80);
+        $this->lettaAt = $quando ?? new \DateTimeImmutable();
+        $this->nonLetti = 0;
 
         return $this;
     }

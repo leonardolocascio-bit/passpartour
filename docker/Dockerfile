@@ -9,6 +9,11 @@ FROM dunglas/frankenphp:1-php8.5
 # nei PDF generati con dompdf).
 RUN install-php-extensions pdo_pgsql intl zip opcache gd
 
+# Upload: gli allegati dell'inbox (foto, video, PDF verso WhatsApp) arrivano
+# fino a 16 MB; il default PHP di 2M li rifiuterebbe prima del controller.
+RUN printf 'upload_max_filesize = 20M\npost_max_size = 24M\n' \
+    > /usr/local/etc/php/conf.d/zz-passpartour-upload.ini
+
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /app

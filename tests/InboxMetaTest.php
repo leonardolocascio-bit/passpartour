@@ -389,8 +389,111 @@ class InboxMetaTest extends WebTestCase
         $echo = $this->em->getRepository(Messaggio::class)->findOneBy(['idEsterno' => 'wamid.COEX-OUT']);
         self::assertSame(DirezioneMessaggio::USCITA, $echo->getDirezione());
         self::assertSame('Certo! Le mando i dettagli', $echo->getTesto());
-        self::assertSame(1, $conv->getNonLetti(), 'una risposta dal telefono non aumenta i non letti');
+        // chi risponde dal telefono ha evidentemente letto: il pallino si spegne anche sul CRM
+        self::assertSame(0, $conv->getNonLetti(), 'la risposta dal telefono prende in carico la conversazione');
+        self::assertSame('telefono/Web', $conv->getLettaDa());
         self::assertSame('Certo! Le mando i dettagli', $conv->getAnteprima());
+
+        // in chat l'echo è etichettato con la provenienza (niente autore = non dal CRM)
+        $master = static::getContainer()->get('doctrine')
+            ->getRepository(Utente::class)->findOneBy(['email' => 'master@passpartour.local']);
+        $this->client->loginUser($master);
+        $this->client->request('GET', '/inbox/' . $conv->getId() . '/messaggi?dopo=0');
+        $html = json_decode($this->client->getResponse()->getContent(), true)['html'];
+        self::assertStringContainsString('da telefono/Web', $html);
+    }
+
+    public function testAperturaDalCrmRegistraChiHaLetto(): void
+    {
+        $this->postMeta($this->payloadWhatsapp('393330000033', 'wamid.LETTA1', 'C\'è posto a Capodanno?'));
+        $conv = $this->em->getRepository(Conversazione::class)
+            ->findOneBy(['canale' => CanaleMessaggio::WHATSAPP, 'idEsterno' => '393330000033']);
+        self::assertSame(1, $conv->getNonLetti());
+        self::assertNull($conv->getLettaDa());
+
+        $master = static::getContainer()->get('doctrine')
+            ->getRepository(Utente::class)->findOneBy(['email' => 'master@passpartour.local']);
+        $this->client->loginUser($master);
+        $this->client->request('GET', '/inbox/' . $conv->getId());
+        self::assertResponseIsSuccessful();
+        $this->em->clear();
+        $conv = $this->em->getRepository(Conversazione::class)->find($conv->getId());
+        self::assertSame(0, $conv->getNonLetti());
+        self::assertSame($master->getNome(), $conv->getLettaDa());
+        self::assertNotNull($conv->getLettaAt());
+    }
+
+    public function testInviaAllegatoWhatsAppViaGraph(): void
+    {
+        $risposte = [
+            new \Symfony\Component\HttpClient\Response\MockResponse(json_encode(['id' => 'MEDIA-UP-1'])),
+            new \Symfony\Component\HttpClient\Response\MockResponse(json_encode(['messages' => [['id' => 'wamid.ALLEG1']]])),
+        ];
+        $client = new \App\Service\Meta\MetaClient(new \Symfony\Component\HttpClient\MockHttpClient($risposte), '', 'token-wa', '12345');
+        $conv = (new Conversazione())->setCanale(CanaleMessaggio::WHATSAPP)->setIdEsterno('393330000040');
+
+        $file = tempnam(sys_get_temp_dir(), 'alleg');
+        file_put_contents($file, 'FINTO-JPEG');
+        $esito = $client->inviaAllegato($conv, $file, 'image/jpeg', 'Ecco la foto', 'spiaggia.jpg');
+        @unlink($file);
+
+        self::assertTrue($esito['ok']);
+        self::assertSame('wamid.ALLEG1', $esito['id']);
+    }
+
+    public function testInviaAllegatoInstagramNonSupportato(): void
+    {
+        $client = new \App\Service\Meta\MetaClient(new \Symfony\Component\HttpClient\MockHttpClient(), 'token-pagina', '', '');
+        $conv = (new Conversazione())->setCanale(CanaleMessaggio::INSTAGRAM)->setIdEsterno('178400999');
+
+        $esito = $client->inviaAllegato($conv, '/tmp/x', 'image/jpeg');
+        self::assertFalse($esito['ok']);
+        self::assertStringContainsString('Instagram', $esito['errore']);
+    }
+
+    public function testRispostaConAllegatoDaCrm(): void
+    {
+        // canale email: il mailer di test è null://, così si collauda tutto il giro
+        // del controller (validazione, salvataggio media, messaggio con allegato)
+        $conv = (new Conversazione())->setCanale(CanaleMessaggio::EMAIL)->setIdEsterno('cliente@example.com');
+        $conv->setOggetto('Preventivo Maldive');
+        $this->em->persist($conv);
+        $this->em->flush();
+
+        $master = static::getContainer()->get('doctrine')
+            ->getRepository(Utente::class)->findOneBy(['email' => 'master@passpartour.local']);
+        $this->client->loginUser($master);
+
+        // il token CSRF di sessione si legge dal form renderizzato
+        $crawler = $this->client->request('GET', '/inbox/' . $conv->getId());
+        $token = $crawler->filter('#form-risposta input[name="_token"]')->attr('value');
+
+        // PNG 1×1 reale: la validazione del MIME passa da finfo sul contenuto
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+        $file = tempnam(sys_get_temp_dir(), 'png');
+        file_put_contents($file, $png);
+        $upload = new \Symfony\Component\HttpFoundation\File\UploadedFile($file, 'conferma.png', 'image/png', null, true);
+
+        $this->client->request('POST', '/inbox/' . $conv->getId() . '/rispondi', [
+            '_token' => $token,
+            'testo' => 'In allegato la conferma',
+        ], ['allegato' => $upload]);
+        self::assertResponseRedirects('/inbox/' . $conv->getId());
+
+        $this->em->clear();
+        $conv = $this->em->getRepository(Conversazione::class)->find($conv->getId());
+        $m = $conv->getMessaggi()->last();
+        self::assertSame(DirezioneMessaggio::USCITA, $m->getDirezione());
+        self::assertTrue($m->hasMedia());
+        self::assertSame('image', $m->getTipo());
+        self::assertSame('image/png', $m->getMediaMime());
+        self::assertSame('conferma.png', $m->getMediaNome());
+        self::assertSame('In allegato la conferma', $m->getTesto());
+        self::assertNotNull($m->getAutore(), 'inviato dal CRM: autore valorizzato');
+        self::assertSame('[Immagine] In allegato la conferma', $conv->getAnteprima());
+
+        $media = static::getContainer()->get(\App\Service\Meta\MediaInbox::class);
+        self::assertSame($png, file_get_contents($media->percorso($m->getMediaFile())));
     }
 
     public function testEchoVersoNumeroNuovoApreLaConversazione(): void

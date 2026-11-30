@@ -5,6 +5,8 @@ namespace App\Service\Meta;
 use App\Entity\Conversazione;
 use App\Enum\CanaleMessaggio;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Mime\Part\DataPart;
+use Symfony\Component\Mime\Part\Multipart\FormDataPart;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
@@ -193,6 +195,127 @@ class MetaClient
             return ['ok' => true, 'id' => $dati['messages'][0]['id'] ?? null];
         } catch (\Throwable $e) {
             return ['ok' => false, 'errore' => $e->getMessage()];
+        }
+    }
+
+    /** Tipo di messaggio Graph API a partire dal MIME dell'allegato. */
+    public static function tipoAllegato(string $mime): string
+    {
+        return match (true) {
+            str_starts_with($mime, 'image/') => 'image',
+            str_starts_with($mime, 'video/') => 'video',
+            str_starts_with($mime, 'audio/') => 'audio',
+            default => 'document',
+        };
+    }
+
+    /**
+     * Invia un allegato (foto, video, audio, documento) al contatto.
+     * WhatsApp: upload sul media endpoint → messaggio col media id (caption su
+     * image/video/document). Messenger: Attachment Upload API → attachment_id.
+     * Instagram Direct accetta solo URL pubblici, che qui non esistono: errore chiaro.
+     *
+     * @return array{ok:bool,id?:?string,errore?:string}
+     */
+    public function inviaAllegato(Conversazione $conversazione, string $percorso, string $mime, string $caption = '', ?string $nomeFile = null): array
+    {
+        $canale = $conversazione->getCanale();
+        if (!$this->puoInviare($canale)) {
+            return ['ok' => false, 'errore' => 'Credenziali Meta non configurate per ' . $canale->label() . ' (vedi .env.local)'];
+        }
+        $tipo = self::tipoAllegato($mime);
+
+        try {
+            if ($canale === CanaleMessaggio::WHATSAPP) {
+                $mediaId = $this->caricaMediaWhatsApp($percorso, $mime, $nomeFile);
+                if ($mediaId === null) {
+                    return ['ok' => false, 'errore' => 'Upload del file su WhatsApp non riuscito (formato o dimensione non accettati?)'];
+                }
+                $dettaglio = ['id' => $mediaId];
+                if ($caption !== '' && $tipo !== 'audio') {
+                    $dettaglio['caption'] = $caption; // l'audio non supporta didascalie
+                }
+                if ($tipo === 'document' && $nomeFile !== null) {
+                    $dettaglio['filename'] = $nomeFile;
+                }
+                $resp = $this->http->request('POST', self::GRAPH . '/' . $this->whatsappPhoneNumberId . '/messages', [
+                    'auth_bearer' => $this->whatsappToken,
+                    'json' => [
+                        'messaging_product' => 'whatsapp',
+                        'to' => $conversazione->getIdEsterno(),
+                        'type' => $tipo,
+                        $tipo => $dettaglio,
+                    ],
+                    'timeout' => 30,
+                ]);
+                $dati = $resp->toArray(false);
+                if ($resp->getStatusCode() >= 400) {
+                    return ['ok' => false, 'errore' => $dati['error']['message'] ?? 'Errore WhatsApp Cloud API'];
+                }
+
+                return ['ok' => true, 'id' => $dati['messages'][0]['id'] ?? null];
+            }
+
+            if ($canale === CanaleMessaggio::MESSENGER) {
+                $tipoPagina = $tipo === 'document' ? 'file' : $tipo;
+                $form = new FormDataPart([
+                    'message' => json_encode(['attachment' => ['type' => $tipoPagina, 'payload' => ['is_reusable' => false]]]),
+                    'filedata' => DataPart::fromPath($percorso, $nomeFile, $mime),
+                ]);
+                $resp = $this->http->request('POST', self::GRAPH . '/me/message_attachments', [
+                    'query' => ['access_token' => $this->pageToken],
+                    'headers' => $form->getPreparedHeaders()->toArray(),
+                    'body' => $form->bodyToIterable(),
+                    'timeout' => 60,
+                ]);
+                $dati = $resp->toArray(false);
+                $attachmentId = $dati['attachment_id'] ?? null;
+                if ($resp->getStatusCode() >= 400 || $attachmentId === null) {
+                    return ['ok' => false, 'errore' => $dati['error']['message'] ?? 'Upload allegato Messenger non riuscito'];
+                }
+
+                $resp = $this->http->request('POST', self::GRAPH . '/me/messages', [
+                    'query' => ['access_token' => $this->pageToken],
+                    'json' => [
+                        'recipient' => ['id' => $conversazione->getIdEsterno()],
+                        'messaging_type' => 'RESPONSE',
+                        'message' => ['attachment' => ['type' => $tipoPagina, 'payload' => ['attachment_id' => $attachmentId]]],
+                    ],
+                    'timeout' => 30,
+                ]);
+                $dati = $resp->toArray(false);
+                if ($resp->getStatusCode() >= 400) {
+                    return ['ok' => false, 'errore' => $dati['error']['message'] ?? 'Errore Send API Meta'];
+                }
+
+                return ['ok' => true, 'id' => $dati['message_id'] ?? null];
+            }
+
+            return ['ok' => false, 'errore' => 'Gli allegati dal CRM non sono supportati su ' . $canale->label()];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'errore' => $e->getMessage()];
+        }
+    }
+
+    /** Upload di un file sul media endpoint WhatsApp: ritorna il media id, o null. */
+    private function caricaMediaWhatsApp(string $percorso, string $mime, ?string $nomeFile = null): ?string
+    {
+        try {
+            $form = new FormDataPart([
+                'messaging_product' => 'whatsapp',
+                'file' => DataPart::fromPath($percorso, $nomeFile, $mime),
+            ]);
+            $resp = $this->http->request('POST', self::GRAPH . '/' . $this->whatsappPhoneNumberId . '/media', [
+                'auth_bearer' => $this->whatsappToken,
+                'headers' => $form->getPreparedHeaders()->toArray(),
+                'body' => $form->bodyToIterable(),
+                'timeout' => 60,
+            ]);
+            $dati = $resp->toArray(false);
+
+            return $resp->getStatusCode() < 400 ? ($dati['id'] ?? null) : null;
+        } catch (\Throwable) {
+            return null;
         }
     }
 

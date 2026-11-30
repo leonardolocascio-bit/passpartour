@@ -35,18 +35,22 @@ class InboxController extends AbstractController
     ) {
     }
 
-    /** Invio email grezzo (mailer). @return array{ok:bool,id?:string,errore?:string} */
-    private function inviaEmailGrezza(string $a, string $oggetto, string $testo): array
+    /** Invio email grezzo (mailer), con allegato facoltativo. @return array{ok:bool,id?:string,errore?:string} */
+    private function inviaEmailGrezza(string $a, string $oggetto, string $testo, ?string $percorsoAllegato = null, ?string $nomeAllegato = null): array
     {
         if (!filter_var($a, FILTER_VALIDATE_EMAIL)) {
             return ['ok' => false, 'errore' => 'indirizzo email del destinatario non valido'];
         }
         try {
-            $this->mailer->send((new \Symfony\Component\Mime\Email())
+            $email = (new \Symfony\Component\Mime\Email())
                 ->from(\Symfony\Component\Mime\Address::create($this->mittente))
                 ->to($a)
                 ->subject($oggetto !== '' ? $oggetto : 'I tuoi viaggi con Passpartour')
-                ->text($testo));
+                ->text($testo !== '' ? $testo : 'In allegato il documento richiesto.');
+            if ($percorsoAllegato !== null) {
+                $email->attachFromPath($percorsoAllegato, $nomeAllegato);
+            }
+            $this->mailer->send($email);
         } catch (\Throwable $e) {
             return ['ok' => false, 'errore' => $e->getMessage()];
         }
@@ -55,15 +59,25 @@ class InboxController extends AbstractController
     }
 
     /** Risposta sul canale email: Re: oggetto del thread, al mittente della conversazione. */
-    private function inviaEmail(Conversazione $conversazione, string $testo): array
+    private function inviaEmail(Conversazione $conversazione, string $testo, ?string $percorsoAllegato = null, ?string $nomeAllegato = null): array
     {
         $oggetto = (string) $conversazione->getOggetto();
         if ($oggetto !== '' && !str_starts_with(mb_strtolower($oggetto), 're:')) {
             $oggetto = 'Re: ' . $oggetto;
         }
 
-        return $this->inviaEmailGrezza((string) $conversazione->getIdEsterno(), $oggetto, $testo);
+        return $this->inviaEmailGrezza((string) $conversazione->getIdEsterno(), $oggetto, $testo, $percorsoAllegato, $nomeAllegato);
     }
+
+    /** MIME accettati per gli allegati in uscita dal CRM (allineati a ciò che WhatsApp accetta). */
+    private const MIME_ALLEGATI = [
+        'image/jpeg', 'image/png', 'image/webp',
+        'video/mp4', 'video/3gpp',
+        'audio/mpeg', 'audio/ogg', 'audio/aac', 'audio/mp4', 'audio/amr', 'audio/wav',
+        'application/pdf', 'application/msword', 'application/vnd.ms-excel', 'text/plain',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ];
 
     /** Nuovo messaggio email dall'inbox: apre (o riprende) la conversazione col destinatario. */
     #[Route('/inbox/nuova-email', name: 'app_inbox_nuova_email')]
@@ -249,7 +263,8 @@ class InboxController extends AbstractController
 
         // la conversazione è a schermo: i nuovi arrivi risultano letti
         if ($conversazione->getNonLetti() > 0) {
-            $conversazione->setNonLetti(0);
+            $utente = $this->getUser();
+            $conversazione->segnaLetta($utente instanceof Utente ? $utente->getNome() : 'CRM');
             $em->flush();
         }
 
@@ -293,7 +308,8 @@ class InboxController extends AbstractController
     ): Response {
         // aprire la conversazione azzera i non letti
         if ($conversazione->getNonLetti() > 0) {
-            $conversazione->setNonLetti(0);
+            $utente = $this->getUser();
+            $conversazione->segnaLetta($utente instanceof Utente ? $utente->getNome() : 'CRM');
             $em->flush();
         }
 
@@ -381,19 +397,51 @@ class InboxController extends AbstractController
         MetaClient $meta,
         EntityManagerInterface $em,
         InboxRealtime $realtime,
+        \App\Service\Meta\MediaInbox $media,
     ): Response {
+        $ritorno = $this->redirectToRoute('app_inbox_conversazione', ['id' => $conversazione->getId()]);
         if (!$this->isCsrfTokenValid('inbox_rispondi_' . $conversazione->getId(), (string) $request->request->get('_token'))) {
             $this->addFlash('error', 'Sessione scaduta, riprova.');
 
-            return $this->redirectToRoute('app_inbox_conversazione', ['id' => $conversazione->getId()]);
+            return $ritorno;
         }
 
         $testo = trim((string) $request->request->get('testo', ''));
-        if ($testo === '') {
-            return $this->redirectToRoute('app_inbox_conversazione', ['id' => $conversazione->getId()]);
+        $allegato = $request->files->get('allegato');
+        if ($testo === '' && $allegato === null) {
+            return $ritorno;
         }
 
-        if ($conversazione->getCanale() === CanaleMessaggio::EMAIL) {
+        // ---- allegato: validazione ----
+        $mimeAllegato = null;
+        if ($allegato !== null) {
+            if (!$allegato->isValid()) {
+                $this->addFlash('error', 'Caricamento del file non riuscito (file troppo grande?).');
+
+                return $ritorno;
+            }
+            $mimeAllegato = $allegato->getMimeType() ?? 'application/octet-stream';
+            if (!\in_array($mimeAllegato, self::MIME_ALLEGATI, true)) {
+                $this->addFlash('error', 'Formato non supportato (' . $mimeAllegato . '): usa foto JPG/PNG, video MP4, audio, PDF o documenti Office.');
+
+                return $ritorno;
+            }
+            if ($allegato->getSize() > 16 * 1024 * 1024) {
+                $this->addFlash('error', 'Il file supera i 16 MB consentiti da WhatsApp.');
+
+                return $ritorno;
+            }
+        }
+
+        // ---- invio sul canale ----
+        if ($allegato !== null) {
+            $nomeOriginale = $allegato->getClientOriginalName() ?: 'allegato';
+            if ($conversazione->getCanale() === CanaleMessaggio::EMAIL) {
+                $esito = $this->inviaEmail($conversazione, $testo, $allegato->getPathname(), $nomeOriginale);
+            } else {
+                $esito = $meta->inviaAllegato($conversazione, $allegato->getPathname(), $mimeAllegato, $testo, $nomeOriginale);
+            }
+        } elseif ($conversazione->getCanale() === CanaleMessaggio::EMAIL) {
             $esito = $this->inviaEmail($conversazione, $testo);
         } else {
             $esito = $meta->invia($conversazione, $testo);
@@ -401,22 +449,37 @@ class InboxController extends AbstractController
         if (!$esito['ok']) {
             $this->addFlash('error', 'Invio non riuscito: ' . ($esito['errore'] ?? 'errore sconosciuto'));
 
-            return $this->redirectToRoute('app_inbox_conversazione', ['id' => $conversazione->getId()]);
+            return $ritorno;
         }
 
+        // ---- registrazione in chat ----
         $utente = $this->getUser();
+        $idEsterno = $esito['id'] ?? ('crm-out-' . bin2hex(random_bytes(6)));
         $messaggio = (new Messaggio())
             ->setDirezione(DirezioneMessaggio::USCITA)
             ->setTesto($testo)
-            ->setIdEsterno($esito['id'] ?? null)
+            ->setIdEsterno($idEsterno)
             ->setStato('inviato')
             ->setAutore($utente instanceof Utente ? $utente : null);
+
+        $anteprima = $testo;
+        if ($allegato !== null) {
+            $tipo = MetaClient::tipoAllegato((string) $mimeAllegato);
+            $etichetta = ['image' => 'Immagine', 'video' => 'Video', 'audio' => 'Audio', 'document' => 'Documento'][$tipo];
+            $messaggio->setTipo($tipo)
+                ->setMediaFile($media->salva((string) file_get_contents($allegato->getPathname()), (string) $mimeAllegato, $idEsterno))
+                ->setMediaMime($mimeAllegato)
+                ->setMediaNome($allegato->getClientOriginalName());
+            $anteprima = '[' . $etichetta . ']' . ($testo !== '' ? ' ' . $testo : '');
+        }
+
         $conversazione->addMessaggio($messaggio);
-        $conversazione->setAnteprima($testo)->setUltimoMessaggioAt(new \DateTimeImmutable());
+        $conversazione->setAnteprima($anteprima)->setUltimoMessaggioAt(new \DateTimeImmutable());
+        $conversazione->segnaLetta($utente instanceof Utente ? $utente->getNome() : 'CRM');
         $em->flush();
         $realtime->segnala($conversazione);
 
-        return $this->redirectToRoute('app_inbox_conversazione', ['id' => $conversazione->getId()]);
+        return $ritorno;
     }
 
     #[Route('/inbox/{id}/collega-lead', name: 'app_inbox_collega_lead', requirements: ['id' => '\d+'], methods: ['POST'])]

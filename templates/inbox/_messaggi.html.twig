@@ -28,7 +28,13 @@
         </div>
         <div class="msg-meta">
             {{ m.createdAt|date('d/m H:i') }}
-            {%- if m.autore %} · {{ m.autore.nome }}{% endif %}
+            {%- if m.direzione.value == 'uscita' %}
+                {%- if m.autore %} · CRM — {{ m.autore.nome }}
+                {%- elseif m.conversazione.canale.value == 'whatsapp' %} · 📱 da telefono/Web
+                {%- elseif m.conversazione.canale.value in ['messenger', 'instagram'] %} · da app Meta
+                {%- endif %}
+            {%- elseif m.autore %} · {{ m.autore.nome }}
+            {%- endif %}
             {%- if m.direzione.value == 'uscita' and m.stato %}
                 {%- if m.stato == 'errore' %}
                     <span class="msg-stato msg-stato--errore" title="{{ m.errore ?: 'Invio non riuscito' }}">⚠ non inviato</span>

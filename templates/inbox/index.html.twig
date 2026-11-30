@@ -42,8 +42,12 @@
                     {% endif %}
                 </td>
                 <td class="muted" style="white-space:nowrap">{{ conv.ultimoMessaggioAt|date('d/m/Y H:i') }}</td>
-                <td style="text-align:right">
-                    {% if conv.nonLetti > 0 %}<span class="unread-pill">{{ conv.nonLetti }}</span>{% endif %}
+                <td style="text-align:right;white-space:nowrap">
+                    {% if conv.nonLetti > 0 %}
+                        <span class="unread-pill">{{ conv.nonLetti }}</span>
+                    {% elseif conv.lettaDa %}
+                        <span class="muted" style="font-size:12px" title="{{ conv.lettaAt ? conv.lettaAt|date('d/m H:i') }}">✓ {{ conv.lettaDa }}</span>
+                    {% endif %}
                 </td>
             </tr>
         {% endfor %}

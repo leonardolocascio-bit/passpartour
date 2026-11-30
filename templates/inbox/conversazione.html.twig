@@ -15,6 +15,7 @@
                 <h3 style="margin-right:4px">{{ conv.nomeVisuale }}</h3>
                 <span class="badge badge-{{ conv.canale.value }}">{{ conv.canale.label }}</span>
                 {% if conv.telefono %}<span class="muted">{{ conv.telefono }}</span>{% endif %}
+                {% if conv.lettaDa %}<span class="muted" style="margin-left:auto;font-size:12px">✓ aperta da {{ conv.lettaDa }}{% if conv.lettaAt %} · {{ conv.lettaAt|date('d/m H:i') }}{% endif %}</span>{% endif %}
             </div>
             <div class="chat card-pad" id="chat"
                  data-url="{{ path('app_inbox_messaggi', {id: conv.id}) }}"
@@ -30,13 +31,50 @@
         {# ---- Risposta ---- #}
         <div class="card card-pad">
             {% if puoInviare %}
-                <form method="post" action="{{ path('app_inbox_rispondi', {id: conv.id}) }}" style="display:flex;gap:10px;align-items:flex-end">
+                {% set conAllegati = conv.canale.value != 'instagram' %}
+                <form method="post" action="{{ path('app_inbox_rispondi', {id: conv.id}) }}" enctype="multipart/form-data" id="form-risposta" style="display:flex;gap:10px;align-items:flex-end">
                     <input type="hidden" name="_token" value="{{ csrf_token('inbox_rispondi_' ~ conv.id) }}">
                     <div style="flex:1">
-                        <textarea name="testo" rows="2" placeholder="Scrivi una risposta su {{ conv.canale.label }}…" required></textarea>
+                        <textarea name="testo" rows="2" placeholder="Scrivi una risposta su {{ conv.canale.label }}…" {{ not conAllegati ? 'required' }}></textarea>
+                        {% if conAllegati %}
+                            <div id="allegato-nome" class="muted" style="display:none;font-size:12px;margin-top:4px">
+                                📎 <span></span>
+                                <button type="button" id="allegato-togli" style="border:none;background:none;color:var(--danger);cursor:pointer;font-weight:700">×</button>
+                            </div>
+                        {% endif %}
                     </div>
+                    {% if conAllegati %}
+                        <input type="file" name="allegato" id="allegato" style="display:none"
+                               accept="image/jpeg,image/png,image/webp,video/mp4,video/3gpp,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt">
+                        <button class="btn" type="button" id="allegato-btn" title="Allega foto, video, audio o documento (max 16 MB)">📎</button>
+                    {% endif %}
                     <button class="btn btn-primary" type="submit">Invia</button>
                 </form>
+                {% if conAllegati %}
+                <script>
+                (function () {
+                    const input = document.getElementById('allegato');
+                    const riga = document.getElementById('allegato-nome');
+                    const form = document.getElementById('form-risposta');
+                    document.getElementById('allegato-btn').addEventListener('click', () => input.click());
+                    input.addEventListener('change', () => {
+                        const f = input.files[0];
+                        if (f && f.size > 16 * 1024 * 1024) { alert('Il file supera i 16 MB consentiti da WhatsApp.'); input.value = ''; return; }
+                        riga.style.display = f ? 'block' : 'none';
+                        riga.querySelector('span').textContent = f ? f.name + ' (' + (f.size / 1048576).toFixed(1) + ' MB)' : '';
+                    });
+                    document.getElementById('allegato-togli').addEventListener('click', () => {
+                        input.value = ''; riga.style.display = 'none';
+                    });
+                    form.addEventListener('submit', (e) => {
+                        // serve almeno un testo o un allegato
+                        if (!form.testo.value.trim() && !input.files.length) { e.preventDefault(); form.testo.focus(); }
+                    });
+                })();
+                </script>
+                {% else %}
+                <small class="muted">Su Instagram Direct si possono inviare solo messaggi di testo dal CRM.</small>
+                {% endif %}
                 {% if conv.canale.value == 'whatsapp' %}
                     {% if offerteCatalogo|default([]) is not empty %}
                         <form method="post" action="{{ path('app_inbox_invia_offerta', {id: conv.id}) }}" style="display:flex;gap:10px;align-items:center;margin-top:10px">
