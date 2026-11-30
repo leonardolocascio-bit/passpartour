@@ -87,5 +87,43 @@
             {% endfor %}
         </div>
     </div></div>
+
+    {# ---------- PROFILO AGENZIA (intestazione fatture) ---------- #}
+    <div class="card" style="margin-top:18px"><div class="card-pad">
+        <h3 style="margin:0 0 6px">Profilo agenzia · fatturazione
+            {% if profilo and profilo.eCompleto %}<span class="badge badge-vinto">completo</span>{% else %}<span class="badge badge-contattato">da completare</span>{% endif %}
+        </h3>
+        <p class="muted" style="font-size:13px;margin:0 0 14px">Il cedente/prestatore delle fatture: intestazione del PDF e della FatturaPA. Il regime decide l'IVA di default delle righe generate dalle pratiche.</p>
+        <form method="post" action="{{ path('app_impostazioni_profilo') }}">
+            <input type="hidden" name="_token" value="{{ csrf_token('profilo_agenzia') }}">
+            <div style="display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-bottom:12px">
+                <div><label>Denominazione</label><input type="text" name="denominazione" value="{{ profilo ? profilo.denominazione }}" maxlength="160" placeholder="Passpartour Viaggi di …"></div>
+                <div><label>P.IVA</label><input type="text" name="partita_iva" value="{{ profilo ? profilo.partitaIva }}" maxlength="16"></div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
+                <div><label>Codice fiscale</label><input type="text" name="codice_fiscale" value="{{ profilo ? profilo.codiceFiscale }}" maxlength="20"></div>
+                <div><label>PEC</label><input type="email" name="pec" value="{{ profilo ? profilo.pec }}" maxlength="180"></div>
+            </div>
+            <div style="display:grid;grid-template-columns:2fr 90px 1fr 70px 70px;gap:12px;margin-bottom:12px">
+                <div><label>Indirizzo</label><input type="text" name="indirizzo" value="{{ profilo ? profilo.indirizzo }}" maxlength="160"></div>
+                <div><label>CAP</label><input type="text" name="cap" value="{{ profilo ? profilo.cap }}" maxlength="10"></div>
+                <div><label>Comune</label><input type="text" name="comune" value="{{ profilo ? profilo.comune }}" maxlength="80"></div>
+                <div><label>Prov.</label><input type="text" name="provincia" value="{{ profilo ? profilo.provincia }}" maxlength="4"></div>
+                <div><label>Naz.</label><input type="text" name="nazione" value="{{ profilo ? profilo.nazione : 'IT' }}" maxlength="4"></div>
+            </div>
+            <div style="display:grid;grid-template-columns:2fr 1fr 2fr;gap:12px;margin-bottom:14px">
+                <div><label>IBAN <small class="muted">(in calce alla fattura)</small></label><input type="text" name="iban" value="{{ profilo ? profilo.iban }}" maxlength="34"></div>
+                <div><label>Regime fiscale</label><input type="text" name="regime_fiscale" value="{{ profilo ? profilo.regimeFiscale : 'RF01' }}" maxlength="6"></div>
+                <div><label>Regime delle righe fattura</label>
+                    <select name="regime_fatturazione">
+                        {% for valore, etichetta in regimi %}
+                            <option value="{{ valore }}" {{ profilo and profilo.regimeFatturazione == valore ? 'selected' }}>{{ etichetta }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div style="text-align:right"><button class="btn btn-primary">Salva profilo</button></div>
+        </form>
+    </div></div>
 </div>
 {% endblock %}

@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Entity\Compagnia;
+use App\Entity\ProfiloAgenzia;
 use App\Entity\Utente;
 use App\Service\GoogleCalendarService;
 use Doctrine\ORM\EntityManagerInterface;
@@ -31,7 +32,37 @@ class ImpostazioniController extends AbstractController
             'collegamento' => $collegamento,
             'compagnie' => $compagnie,
             'tipi_compagnia' => Compagnia::TIPI,
+            'profilo' => $em->getRepository(ProfiloAgenzia::class)->findOneBy([]),
+            'regimi' => ProfiloAgenzia::REGIMI,
         ]);
+    }
+
+    /** Dati dell'agenzia per l'intestazione delle fatture (cedente/prestatore). */
+    #[Route('/impostazioni/profilo-agenzia', name: 'app_impostazioni_profilo', methods: ['POST'])]
+    public function profiloAgenzia(Request $request, EntityManagerInterface $em): RedirectResponse
+    {
+        if ($this->isCsrfTokenValid('profilo_agenzia', (string) $request->request->get('_token'))) {
+            $profilo = $em->getRepository(ProfiloAgenzia::class)->findOneBy([]) ?? new ProfiloAgenzia();
+            $campo = static fn (string $nome): ?string => trim((string) $request->request->get($nome)) ?: null;
+            $profilo
+                ->setDenominazione($campo('denominazione'))
+                ->setPartitaIva($campo('partita_iva'))
+                ->setCodiceFiscale($campo('codice_fiscale'))
+                ->setIndirizzo($campo('indirizzo'))
+                ->setCap($campo('cap'))
+                ->setComune($campo('comune'))
+                ->setProvincia($campo('provincia'))
+                ->setNazione((string) $campo('nazione') ?: 'IT')
+                ->setIban($campo('iban'))
+                ->setPec($campo('pec'))
+                ->setRegimeFiscale((string) $campo('regime_fiscale') ?: 'RF01')
+                ->setRegimeFatturazione((string) $request->request->get('regime_fatturazione'));
+            $em->persist($profilo);
+            $em->flush();
+            $this->addFlash('success', 'Profilo agenzia salvato.');
+        }
+
+        return $this->redirectToRoute('app_impostazioni');
     }
 
     #[Route('/impostazioni/compagnie/aggiungi', name: 'app_impostazioni_compagnia_aggiungi', methods: ['POST'])]

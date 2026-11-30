@@ -1,0 +1,193 @@
+{% extends 'app.html.twig' %}
+
+{% block title %}Fattura {{ fattura.numero ?: 'bozza' }}/{{ fattura.anno }} · Passpartour{% endblock %}
+{% block page_title %}Fattura {{ fattura.numero ? fattura.numero ~ '/' ~ fattura.anno : (fattura.stato.label|lower) }}{% endblock %}
+
+{% macro euro(v) %}€ {{ v|number_format(2, ',', '.') }}{% endmacro %}
+
+{% block main %}
+{% set modificabile = fattura.stato.modificabile %}
+<div style="display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap">
+    <a class="btn" href="{{ path('app_contabilita_fatture', {vista: modificabile ? (fattura.stato.value == 'bozza' ? 'bozze' : 'da_emettere') : 'emesse', anno: fattura.anno}) }}">← Fatture</a>
+    <span class="{{ fattura.stato.badgeClass }}">{{ fattura.stato.label }}</span>
+    {% if fattura.identificativoSdi %}<span class="badge">ID SdI {{ fattura.identificativoSdi }}</span>{% endif %}
+    {% if fattura.vendita %}<a class="btn" href="{{ path('app_vendita_scheda', {id: fattura.vendita.id}) }}">Pratica · {{ fattura.vendita.titolo|slice(0, 30) }}</a>{% endif %}
+    <span style="margin-left:auto"></span>
+    <a class="btn" href="{{ path('app_contabilita_fattura_pdf', {id: fattura.id}) }}">PDF</a>
+    {% if not modificabile %}
+        <a class="btn" href="{{ path('app_contabilita_fattura_xml', {id: fattura.id}) }}" title="XML FatturaPA da caricare sul portale">XML</a>
+        {% if sdi_configurato and fattura.stato.value == 'emessa' %}
+            <form method="post" action="{{ path('app_contabilita_fattura_sdi', {id: fattura.id}) }}" onsubmit="return confirm('Inviare la fattura allo SdI tramite OpenAPI?')">
+                <input type="hidden" name="_token" value="{{ csrf_token('fattura_sdi_' ~ fattura.id) }}">
+                <button class="btn btn-primary">Invia a SdI</button>
+            </form>
+        {% endif %}
+    {% else %}
+        <form method="post" action="{{ path('app_contabilita_fattura_emetti', {id: fattura.id}) }}"
+              onsubmit="return confirm('Emettere la fattura? Prenderà il prossimo numero del {{ 'now'|date('Y') }} e non sarà più modificabile.')">
+            <input type="hidden" name="_token" value="{{ csrf_token('fattura_emetti_' ~ fattura.id) }}">
+            <button class="btn btn-primary">Emetti</button>
+        </form>
+    {% endif %}
+</div>
+
+{% if profilo is null or not profilo.eCompleto %}
+    <div class="card card-pad" style="margin-bottom:16px;border-left:3px solid var(--warn)">
+        Manca l'intestazione dell'agenzia: completa il <a href="{{ path('app_impostazioni') }}" style="color:var(--cyan);font-weight:600">profilo agenzia in Impostazioni</a> (denominazione e P.IVA).
+    </div>
+{% endif %}
+{% if fattura.cliente and not fattura.cliente.eFatturabile %}
+    <div class="card card-pad" style="margin-bottom:16px;border-left:3px solid var(--warn)">
+        Al cliente mancano i dati di fatturazione (CF/P.IVA e indirizzo): <a href="{{ path('app_cliente_scheda', {id: fattura.cliente.id}) }}" style="color:var(--cyan);font-weight:600">completa la scheda cliente</a> per PDF intestato e FatturaPA.
+    </div>
+{% endif %}
+
+<div style="display:grid;grid-template-columns:minmax(0,3fr) minmax(260px,1fr);gap:18px;align-items:start">
+    <form method="post" action="{{ path('app_contabilita_fattura_salva', {id: fattura.id}) }}" id="form-fattura" class="card card-pad">
+        <input type="hidden" name="_token" value="{{ csrf_token('fattura_salva_' ~ fattura.id) }}">
+        <input type="hidden" name="righe_json" id="righe-json">
+
+        <div style="display:grid;grid-template-columns:2fr 1fr;gap:14px;margin-bottom:14px">
+            <div>
+                <label>Cliente</label>
+                <select name="cliente" {{ modificabile ? '' : 'disabled' }}>
+                    {% for c in clienti %}<option value="{{ c.id }}" {{ fattura.cliente and fattura.cliente.id == c.id ? 'selected' }}>{{ c.denominazione }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label>Data</label>
+                <input type="date" name="data" value="{{ fattura.data|date('Y-m-d') }}" {{ modificabile ? '' : 'disabled' }}>
+            </div>
+        </div>
+
+        <h3 style="margin:6px 0 8px">Righe</h3>
+        <table class="grid-table" id="tab-righe">
+            <thead><tr><th>Descrizione</th><th style="width:70px">Qtà</th><th style="width:110px">Prezzo €</th><th style="width:80px">IVA %</th><th style="width:80px">Natura</th>{% if modificabile %}<th style="width:40px"></th>{% endif %}</tr></thead>
+            <tbody></tbody>
+        </table>
+        {% if modificabile %}
+            <button type="button" class="btn" id="btn-aggiungi-riga" style="margin-top:10px">+ Aggiungi riga</button>
+        {% endif %}
+
+        <div style="display:flex;justify-content:flex-end;gap:26px;margin-top:16px;padding-top:12px;border-top:1px solid var(--line)">
+            <div class="muted">Imponibile <strong style="color:var(--ink)" id="tot-imponibile">{{ _self.euro(fattura.imponibile) }}</strong></div>
+            <div class="muted">IVA <strong style="color:var(--ink)" id="tot-iva">{{ _self.euro(fattura.iva) }}</strong></div>
+            <div style="font-weight:800;font-size:16px">Totale <span id="tot-totale">{{ _self.euro(fattura.totale) }}</span></div>
+        </div>
+
+        <div style="margin-top:14px">
+            <label>Note in fattura <small class="muted">(causale, riferimenti…)</small></label>
+            <textarea name="note" {{ modificabile ? '' : 'disabled' }}>{{ fattura.note }}</textarea>
+        </div>
+
+        {% if modificabile %}
+            <div style="display:flex;justify-content:flex-end;margin-top:14px">
+                <button class="btn btn-primary">💾 Salva</button>
+            </div>
+        {% endif %}
+    </form>
+
+    <div style="display:grid;gap:16px">
+        <div class="card card-pad">
+            <h3 style="margin-bottom:10px">Intestatario</h3>
+            {% if fattura.cliente %}
+                <div style="font-weight:700">{{ fattura.cliente.denominazione }}</div>
+                <div class="muted" style="font-size:13px;margin-top:4px;line-height:1.6">
+                    {{ fattura.cliente.indirizzo ?: '—' }}<br>
+                    {{ fattura.cliente.cap }} {{ fattura.cliente.citta }} {{ fattura.cliente.provincia ? '(' ~ fattura.cliente.provincia ~ ')' }}<br>
+                    {% if fattura.cliente.partitaIva %}P.IVA {{ fattura.cliente.partitaIva }}<br>{% endif %}
+                    {% if fattura.cliente.codiceFiscale %}CF {{ fattura.cliente.codiceFiscale }}{% endif %}
+                </div>
+                <a href="{{ path('app_cliente_scheda', {id: fattura.cliente.id}) }}" style="color:var(--cyan);font-size:13px;display:inline-block;margin-top:8px">Scheda cliente →</a>
+            {% else %}
+                <div class="muted">Nessun cliente.</div>
+            {% endif %}
+        </div>
+
+        {% if rate_collegate|length > 0 %}
+        <div class="card card-pad">
+            <h3 style="margin-bottom:10px">Rate collegate</h3>
+            <div style="display:grid;gap:8px">
+                {% for rata in rate_collegate %}
+                    <div style="display:flex;justify-content:space-between;gap:8px;font-size:13px">
+                        <span>{{ rata.descrizione ?: 'Rata' }} <span class="badge {{ rata.incassato ? 'badge-vinto' }}" style="font-size:10px">{{ rata.incassato ? 'incassata' : 'attesa' }}</span></span>
+                        <strong>{{ _self.euro(rata.importo ?? 0) }}</strong>
+                    </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if modificabile %}
+        <form method="post" action="{{ path('app_contabilita_fattura_elimina', {id: fattura.id}) }}" onsubmit="return confirm('Eliminare la fattura? Le rate collegate tornano fatturabili.')" style="text-align:right">
+            <input type="hidden" name="_token" value="{{ csrf_token('fattura_elimina_' ~ fattura.id) }}">
+            <button class="btn" style="color:var(--danger)">Elimina fattura</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<script>
+(function () {
+    const modificabile = {{ modificabile ? 'true' : 'false' }};
+    const righe = [{% for r in fattura.righe %}{id: {{ r.id }}, descrizione: {{ r.descrizione|json_encode|raw }}, quantita: '{{ r.quantita }}', prezzo: '{{ r.prezzoUnitario }}', iva: '{{ r.aliquotaIva }}', natura: {{ r.natura|json_encode|raw }}}{{ not loop.last ? ',' }}{% endfor %}];
+    const tbody = document.querySelector('#tab-righe tbody');
+    const fmt = (n) => '€ ' + n.toLocaleString('it-IT', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    const NATURE = ['', 'N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7'];
+
+    function aggiornaTotali() {
+        let imponibile = 0, iva = 0;
+        leggi().forEach((r) => {
+            const imp = Math.round((parseFloat(String(r.quantita).replace(',', '.')) || 0) * (parseFloat(String(r.prezzo).replace(',', '.')) || 0) * 100);
+            imponibile += imp;
+            iva += Math.round(imp * (parseFloat(r.iva) || 0) / 100);
+        });
+        document.getElementById('tot-imponibile').textContent = fmt(imponibile / 100);
+        document.getElementById('tot-iva').textContent = fmt(iva / 100);
+        document.getElementById('tot-totale').textContent = fmt((imponibile + iva) / 100);
+    }
+
+    function aggiungiRiga(r) {
+        r = r || {quantita: '1.00', iva: '0.00'};
+        const tr = document.createElement('tr');
+        tr.dataset.id = r.id || '';
+        const dis = modificabile ? '' : ' disabled';
+        tr.innerHTML = `
+            <td><input type="text" class="r-desc"${dis}></td>
+            <td><input type="text" class="r-qta"${dis}></td>
+            <td><input type="text" class="r-prezzo"${dis}></td>
+            <td><input type="text" class="r-iva"${dis}></td>
+            <td><select class="r-natura"${dis}>${NATURE.map((n) => `<option value="${n}">${n || '—'}</option>`).join('')}</select></td>
+            ${modificabile ? '<td><button type="button" class="btn r-rimuovi" style="padding:2px 8px;color:var(--danger)">✕</button></td>' : ''}`;
+        tr.querySelector('.r-desc').value = r.descrizione || '';
+        tr.querySelector('.r-qta').value = r.quantita || '1.00';
+        tr.querySelector('.r-prezzo').value = r.prezzo || '';
+        tr.querySelector('.r-iva').value = r.iva || '0.00';
+        tr.querySelector('.r-natura').value = r.natura || '';
+        if (modificabile) tr.querySelector('.r-rimuovi').addEventListener('click', () => { tr.remove(); aggiornaTotali(); });
+        tr.addEventListener('input', aggiornaTotali);
+        tbody.appendChild(tr);
+    }
+
+    function leggi() {
+        return Array.from(tbody.querySelectorAll('tr')).map((tr) => ({
+            id: tr.dataset.id || null,
+            descrizione: tr.querySelector('.r-desc').value,
+            quantita: tr.querySelector('.r-qta').value,
+            prezzo: tr.querySelector('.r-prezzo').value,
+            iva: tr.querySelector('.r-iva').value,
+            natura: tr.querySelector('.r-natura').value,
+        }));
+    }
+
+    righe.forEach(aggiungiRiga);
+    aggiornaTotali();
+    if (modificabile) {
+        document.getElementById('btn-aggiungi-riga').addEventListener('click', () => aggiungiRiga());
+        document.getElementById('form-fattura').addEventListener('submit', () => {
+            document.getElementById('righe-json').value = JSON.stringify(leggi());
+        });
+    }
+})();
+</script>
+{% endblock %}

@@ -11,14 +11,15 @@
         <h3>Clienti <span class="muted" style="font-weight:500">({{ clienti|length }})</span></h3>
     </div>
     <table class="grid-table">
-        <thead><tr><th>Nome</th><th>Email</th><th>Telefono</th><th>Preventivi</th></tr></thead>
+        <thead><tr><th>Nome</th><th>Email</th><th>Telefono</th><th>Preventivi</th><th>Fatturazione</th></tr></thead>
         <tbody>
         {% for c in clienti %}
             <tr>
-                <td style="font-weight:600">{{ c.nomeCompleto }}</td>
+                <td><a href="{{ path('app_cliente_scheda', {id: c.id}) }}" style="font-weight:600">{{ c.nomeCompleto }}</a></td>
                 <td class="muted">{{ c.email ?: '—' }}</td>
                 <td class="muted">{{ c.telefono ?: '—' }}</td>
                 <td>{{ c.preventivi|length }}</td>
+                <td>{% if c.eFatturabile %}<span class="badge badge-vinto">completa</span>{% else %}<span class="badge">da completare</span>{% endif %}</td>
             </tr>
         {% else %}
             <tr><td colspan="4" class="muted" style="text-align:center;padding:28px">Nessun cliente. Si popolerà convertendo i lead.</td></tr>

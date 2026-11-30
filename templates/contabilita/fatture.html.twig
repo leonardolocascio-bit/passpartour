@@ -1,0 +1,147 @@
+{% extends 'app.html.twig' %}
+
+{% block title %}Fatture · Passpartour{% endblock %}
+{% block page_title %}Contabilità · Fatture{% endblock %}
+
+{% macro euro(v) %}€ {{ v|number_format(2, ',', '.') }}{% endmacro %}
+
+{% block main %}
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <form method="get" style="display:inline">
+            <input type="hidden" name="vista" value="{{ vista }}">
+            <select name="anno" onchange="this.form.submit()" style="padding:6px 10px;border:1px solid var(--line);border-radius:20px;font-weight:600;font-size:13px;background:#fff">
+                {% for a in anni %}<option value="{{ a }}" {{ a == anno ? 'selected' }}>{{ a }}</option>{% endfor %}
+            </select>
+        </form>
+        <a class="chip {{ vista == 'emesse' ? 'chip--on' }}" href="{{ path('app_contabilita_fatture', {anno: anno, vista: 'emesse'}) }}">Emesse{{ emesse|length ? ' · ' ~ emesse|length }}</a>
+        <a class="chip {{ vista == 'da_emettere' ? 'chip--on' }}" href="{{ path('app_contabilita_fatture', {anno: anno, vista: 'da_emettere'}) }}">Da emettere{{ da_emettere|length ? ' · ' ~ da_emettere|length }}</a>
+        <a class="chip {{ vista == 'bozze' ? 'chip--on' }}" href="{{ path('app_contabilita_fatture', {anno: anno, vista: 'bozze'}) }}">Bozze{{ bozze|length ? ' · ' ~ bozze|length }}</a>
+        <a class="chip {{ vista == 'ricevute' ? 'chip--on' }}" href="{{ path('app_contabilita_fatture', {anno: anno, vista: 'ricevute'}) }}">Ricevute{{ ricevute_da_abbinare ? ' · da abbinare ' ~ ricevute_da_abbinare }}</a>
+    </div>
+    <form method="post" action="{{ path('app_contabilita_fattura_nuova') }}" style="display:flex;gap:8px">
+        <input type="hidden" name="_token" value="{{ csrf_token('fattura_nuova') }}">
+        <select name="cliente" required style="padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:#fff;font-family:inherit;font-size:13px">
+            <option value="">Cliente…</option>
+            {% for c in clienti ?? [] %}<option value="{{ c.id }}">{{ c.nomeCompleto }}</option>{% endfor %}
+        </select>
+        <button class="btn btn-primary">+ Fattura</button>
+    </form>
+</div>
+
+<div class="grid" style="grid-template-columns:repeat(4, 1fr);margin-bottom:16px">
+    <div class="card stat">
+        <div class="label">Da emettere</div>
+        <div class="value">{{ da_emettere|length + bozze|length }}</div>
+    </div>
+    <div class="card stat">
+        <div class="label">Incassato da fatturare</div>
+        <div class="value" style="color:var(--{{ incassato_da_fatturare > 0 ? 'warn' : 'ok' }})">€ {{ incassato_da_fatturare|number_format(0, ',', '.') }}</div>
+        <div class="sub">rate incassate senza fattura</div>
+    </div>
+    <div class="card stat">
+        <div class="label">Emesse · {{ anno }}</div>
+        <div class="value">{{ emesse|length }}</div>
+    </div>
+    <div class="card stat">
+        <div class="label">Totale emesse · {{ anno }}</div>
+        <div class="value">€ {{ totale_emesse|number_format(0, ',', '.') }}</div>
+    </div>
+</div>
+
+{% if vista == 'ricevute' %}
+    <div class="grid" style="grid-template-columns:3fr 2fr;align-items:start">
+        <div class="card">
+            <div class="card-pad" style="padding-bottom:0"><h2 style="font-size:15px">Fatture ricevute · {{ anno }}</h2></div>
+            <table class="grid-table">
+                <thead><tr><th>Fornitore</th><th>Numero</th><th>Data</th><th style="text-align:right">Totale</th><th>Pagamento</th><th></th></tr></thead>
+                <tbody>
+                {% for r in ricevute %}
+                    <tr>
+                        <td style="font-weight:600">{{ r.fornitore }}{% if r.fornitorePiva %}<div class="muted" style="font-size:11px">P.IVA {{ r.fornitorePiva }}</div>{% endif %}</td>
+                        <td class="muted">{{ r.numero }}</td>
+                        <td class="muted">{{ r.data|date('d/m/Y') }}</td>
+                        <td style="text-align:right;font-weight:700">{{ _self.euro(r.totale) }}</td>
+                        <td>
+                            <form method="post" action="{{ path('app_contabilita_ricevuta_abbina', {id: r.id}) }}" style="display:flex;gap:6px">
+                                <input type="hidden" name="_token" value="{{ csrf_token('ricevuta_abbina_' ~ r.id) }}">
+                                <select name="movimento" onchange="this.form.submit()" style="max-width:220px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;font-size:12px;background:#fff">
+                                    <option value="">— non abbinata —</option>
+                                    {% for m in movimenti_uscita %}
+                                        <option value="{{ m.id }}" {{ r.movimento and r.movimento.id == m.id ? 'selected' }}>{{ m.data|date('d/m') }} · {{ m.descrizione|slice(0, 34) }}</option>
+                                    {% endfor %}
+                                </select>
+                            </form>
+                        </td>
+                        <td style="text-align:right">
+                            <form method="post" action="{{ path('app_contabilita_ricevuta_elimina', {id: r.id}) }}" onsubmit="return confirm('Eliminare la ricevuta?')">
+                                <input type="hidden" name="_token" value="{{ csrf_token('ricevuta_elimina_' ~ r.id) }}">
+                                <button class="btn" style="padding:3px 8px;color:var(--danger)">✕</button>
+                            </form>
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="6" class="muted" style="text-align:center;padding:24px">Nessuna fattura ricevuta registrata nel {{ anno }}.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="card card-pad">
+            <h2 style="font-size:15px;margin-bottom:4px">Registra ricevuta</h2>
+            <p class="muted" style="font-size:13px;margin:0 0 12px">Il documento si abbina al pagamento già in prima nota: il costo non si conta due volte.</p>
+            <form method="post" action="{{ path('app_contabilita_ricevuta_registra') }}" style="display:grid;gap:10px">
+                <input type="hidden" name="_token" value="{{ csrf_token('ricevuta_registra') }}">
+                <div><label>Fornitore</label><input type="text" name="fornitore" required maxlength="160"></div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+                    <div><label>P.IVA</label><input type="text" name="piva" maxlength="16"></div>
+                    <div><label>Numero</label><input type="text" name="numero" required maxlength="30"></div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr 90px;gap:10px">
+                    <div><label>Data</label><input type="date" name="data" required value="{{ 'now'|date('Y-m-d') }}"></div>
+                    <div><label>Imponibile</label><input type="text" name="imponibile" required placeholder="€ 0,00"></div>
+                    <div><label>IVA %</label>
+                        <select name="aliquota">{% for a in ['22', '10', '5', '4', '0'] %}<option value="{{ a }}">{{ a }}%</option>{% endfor %}</select>
+                    </div>
+                </div>
+                <div><label>Pagamento in prima nota <small class="muted">(facoltativo)</small></label>
+                    <select name="movimento">
+                        <option value="">—</option>
+                        {% for m in movimenti_uscita %}<option value="{{ m.id }}">{{ m.data|date('d/m') }} · {{ m.descrizione|slice(0, 40) }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div><label>Note</label><input type="text" name="note" maxlength="255"></div>
+                <div style="text-align:right"><button class="btn btn-primary">Registra</button></div>
+            </form>
+        </div>
+    </div>
+{% else %}
+    {% set lista = vista == 'da_emettere' ? da_emettere : (vista == 'bozze' ? bozze : emesse) %}
+    <div class="card">
+        <div class="card-pad" style="padding-bottom:0">
+            <h2 style="font-size:15px">{{ vista == 'da_emettere' ? 'In coda dalla scheda vendita' : (vista == 'bozze' ? 'Bozze in lavorazione' : 'Registro fatture emesse') }} · {{ anno }}</h2>
+        </div>
+        <table class="grid-table">
+            <thead><tr><th>N.</th><th>Data</th><th>Cliente</th><th>Pratica</th><th style="text-align:right">Imponibile</th><th style="text-align:right">IVA</th><th style="text-align:right">Totale</th><th>Stato</th></tr></thead>
+            <tbody>
+            {% for f in lista %}
+                <tr>
+                    <td style="font-weight:700"><a href="{{ path('app_contabilita_fattura', {id: f.id}) }}">{{ f.numero ?: '—' }}</a></td>
+                    <td class="muted">{{ f.data|date('d/m/Y') }}</td>
+                    <td><a href="{{ path('app_contabilita_fattura', {id: f.id}) }}" style="font-weight:600">{{ f.cliente ? f.cliente.denominazione : '—' }}</a></td>
+                    <td class="muted">{% if f.vendita %}<a href="{{ path('app_vendita_scheda', {id: f.vendita.id}) }}">{{ f.vendita.titolo|slice(0, 36) }}</a>{% else %}—{% endif %}</td>
+                    <td style="text-align:right">{{ _self.euro(f.imponibile) }}</td>
+                    <td style="text-align:right" class="muted">{{ f.iva > 0 ? _self.euro(f.iva) : '—' }}</td>
+                    <td style="text-align:right;font-weight:700">{{ _self.euro(f.totale) }}</td>
+                    <td><span class="{{ f.stato.badgeClass }}">{{ f.stato.label }}</span></td>
+                </tr>
+            {% else %}
+                <tr><td colspan="8" class="muted" style="text-align:center;padding:28px">
+                    {% if vista == 'emesse' %}Nessuna fattura emessa nel {{ anno }}.{% else %}Niente in coda: dalla scheda vendita usa «Invia a fatturazione».{% endif %}
+                </td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endif %}
+{% endblock %}

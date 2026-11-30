@@ -1,0 +1,50 @@
+{% extends 'app.html.twig' %}
+
+{% block title %}{{ cliente.nomeCompleto }} · Clienti · Passpartour{% endblock %}
+{% block page_title %}Cliente · {{ cliente.nomeCompleto }}{% endblock %}
+
+{% block main %}
+<p style="margin:0 0 14px"><a href="{{ path('app_cliente_index') }}" style="color:var(--cyan)">‹ Rubrica clienti</a></p>
+
+<form method="post" class="card card-pad" style="max-width:720px">
+    <input type="hidden" name="_token" value="{{ csrf_token('cliente_salva_' ~ cliente.id) }}">
+
+    <h3 style="margin-bottom:12px">Anagrafica</h3>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
+        <div><label>Nome</label><input type="text" name="nome" value="{{ cliente.nome }}" required></div>
+        <div><label>Cognome</label><input type="text" name="cognome" value="{{ cliente.cognome }}"></div>
+        <div><label>Email</label><input type="email" name="email" value="{{ cliente.email }}"></div>
+        <div><label>Telefono</label><input type="text" name="telefono" value="{{ cliente.telefono }}"></div>
+    </div>
+
+    <h3 style="margin:18px 0 6px">Dati di fatturazione
+        {% if cliente.eFatturabile %}<span class="badge badge-vinto">completi</span>{% else %}<span class="badge">da completare</span>{% endif %}
+    </h3>
+    <p class="muted" style="font-size:13px;margin:0 0 12px">Per la fattura (elettronica) servono codice fiscale o P.IVA, indirizzo e città.</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
+        <div><label>Codice fiscale</label><input type="text" name="codice_fiscale" value="{{ cliente.codiceFiscale }}" maxlength="20"></div>
+        <div><label>Partita IVA <small class="muted">(se azienda)</small></label><input type="text" name="partita_iva" value="{{ cliente.partitaIva }}" maxlength="16"></div>
+        <div style="grid-column:1/-1"><label>Ragione sociale <small class="muted">(vuota per i privati)</small></label><input type="text" name="ragione_sociale" value="{{ cliente.ragioneSociale }}" maxlength="160"></div>
+        <div style="grid-column:1/-1"><label>Indirizzo</label><input type="text" name="indirizzo" value="{{ cliente.indirizzo }}" maxlength="160" placeholder="Via e numero civico"></div>
+    </div>
+    <div style="display:grid;grid-template-columns:110px 1fr 90px 90px;gap:14px;margin-bottom:14px">
+        <div><label>CAP</label><input type="text" name="cap" value="{{ cliente.cap }}" maxlength="10"></div>
+        <div><label>Città</label><input type="text" name="citta" value="{{ cliente.citta }}" maxlength="80"></div>
+        <div><label>Prov.</label><input type="text" name="provincia" value="{{ cliente.provincia }}" maxlength="4"></div>
+        <div><label>Nazione</label><input type="text" name="nazione" value="{{ cliente.nazione }}" maxlength="4"></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
+        <div><label>PEC</label><input type="email" name="pec" value="{{ cliente.pec }}" maxlength="180"></div>
+        <div><label>Codice destinatario SdI <small class="muted">(vuoto = 0000000)</small></label><input type="text" name="codice_destinatario" value="{{ cliente.codiceDestinatario }}" maxlength="7"></div>
+    </div>
+
+    <div style="margin-bottom:18px">
+        <label>Note</label>
+        <textarea name="note">{{ cliente.note }}</textarea>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end">
+        <button type="submit" class="btn btn-primary">Salva cliente</button>
+    </div>
+</form>
+{% endblock %}

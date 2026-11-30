@@ -109,10 +109,12 @@ class AppFixtures extends Fixture
         $manager->persist($this->attivita($leadByNome['Chiara'], TipoAttivita::EMAIL, 'Inviato preventivo Santorini', $giulia, true));
         $manager->persist($this->attivita($leadByNome['Chiara'], TipoAttivita::APPUNTAMENTO, 'Videocall di chiusura', $giulia, false));
 
-        // ---- Cliente convertito ----
+        // ---- Cliente convertito (con i dati di fatturazione completi) ----
         $cliente = (new Cliente())
             ->setNome('Simone')->setCognome('Galli')
-            ->setEmail('simone.galli@example.com')->setTelefono('3487766554');
+            ->setEmail('simone.galli@example.com')->setTelefono('3487766554')
+            ->setCodiceFiscale('GLLSMN85M10H501W')
+            ->setIndirizzo('Via dei Platani 12')->setCap('70121')->setCitta('Bari')->setProvincia('BA');
         $manager->persist($cliente);
         $leadByNome['Simone']->setCliente($cliente);
 
@@ -146,6 +148,15 @@ class AppFixtures extends Fixture
             $manager->persist($fornitore);
             $fornitori[$ragione] = $fornitore;
         }
+
+        // ---- Profilo agenzia (intestazione fatture) ----
+        $manager->persist((new \App\Entity\ProfiloAgenzia())
+            ->setDenominazione('Passpartour Viaggi srl')
+            ->setPartitaIva('08765432109')
+            ->setCodiceFiscale('08765432109')
+            ->setIndirizzo('Corso Vittorio Emanuele 45')->setCap('70122')->setComune('Bari')->setProvincia('BA')
+            ->setIban('IT60X0542811101000000123456')
+            ->setRegimeFatturazione('74ter'));
 
         // ---- Contabilità: conti, categorie, metodi, canoni, prima nota ----
         $banca = (new \App\Entity\Conto())->setNome('Banca Intesa ··4521')

@@ -13,6 +13,7 @@ use App\Enum\StatoLead;
 use App\Enum\StatoPreventivo;
 use App\Enum\StatoVendita;
 use App\Enum\TipoAttivita;
+use App\Service\Contabilita\GeneratoreFatture;
 use App\Service\Contabilita\VenditaCashflowSync;
 use App\Service\PreventivoCalculator;
 use Doctrine\ORM\EntityManagerInterface;
@@ -95,6 +96,27 @@ class VenditaController extends AbstractController
         $em->flush();
 
         $this->addFlash('success', 'Vendita creata: ora imposta piano pagamenti e attività operative.');
+
+        return $this->redirectToRoute('app_vendita_scheda', ['id' => $vendita->getId()]);
+    }
+
+    /** Manda in fatturazione le rate non ancora fatturate della pratica. */
+    #[Route('/vendite/{id}/fattura', name: 'app_vendita_fattura', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function inviaAFatturazione(Vendita $vendita, Request $request, EntityManagerInterface $em, GeneratoreFatture $generatore): Response
+    {
+        if ($this->isCsrfTokenValid('vendita_fattura_' . $vendita->getId(), (string) $request->request->get('_token'))) {
+            $fattura = $generatore->daVendita($vendita);
+            if (null === $fattura) {
+                $this->addFlash('error', $vendita->getCliente() === null
+                    ? 'La pratica non ha un cliente: collega il cliente prima di fatturare.'
+                    : 'Nessuna rata da fatturare: sono già tutte collegate a una fattura.');
+            } else {
+                $em->flush();
+                $this->addFlash('success', 'Fattura preparata (da emettere): controlla le righe ed emettila.');
+
+                return $this->redirectToRoute('app_contabilita_fattura', ['id' => $fattura->getId()]);
+            }
+        }
 
         return $this->redirectToRoute('app_vendita_scheda', ['id' => $vendita->getId()]);
     }

@@ -9,6 +9,11 @@
     <span class="{{ vendita.stato.badgeClass }}">{{ vendita.stato.label }}</span>
     {% if vendita.preventivo %}<a class="btn" href="{{ path('app_preventivo_scheda', {id: vendita.preventivo.id}) }}">Preventivo {{ vendita.preventivo.numero }}</a>{% endif %}
     {% if vendita.lead %}<a class="btn" href="{{ path('app_lead_scheda', {id: vendita.lead.id}) }}">Scheda lead</a>{% endif %}
+    <span style="margin-left:auto"></span>
+    <form method="post" action="{{ path('app_vendita_fattura', {id: vendita.id}) }}">
+        <input type="hidden" name="_token" value="{{ csrf_token('vendita_fattura_' ~ vendita.id) }}">
+        <button class="btn" title="Prepara una fattura (da emettere) con le rate non ancora fatturate">🧾 Invia a fatturazione</button>
+    </form>
 </div>
 
 <div style="display:grid;grid-template-columns:minmax(0,3fr) minmax(280px,2fr);gap:18px;align-items:start">

@@ -56,6 +56,11 @@ class PagamentoVendita
     #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
     private ?Movimento $movimento = null;
 
+    /** La fattura che ha fatturato questa rata: non la si fattura due volte. */
+    #[ORM\ManyToOne(targetEntity: Fattura::class)]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?Fattura $fattura = null;
+
     #[ORM\Column(type: 'smallint', options: ['default' => 0])]
     private int $ordine = 0;
 
@@ -182,6 +187,23 @@ class PagamentoVendita
         $this->movimento = $movimento;
 
         return $this;
+    }
+
+    public function getFattura(): ?Fattura
+    {
+        return $this->fattura;
+    }
+
+    public function setFattura(?Fattura $fattura): static
+    {
+        $this->fattura = $fattura;
+
+        return $this;
+    }
+
+    public function eFatturato(): bool
+    {
+        return null !== $this->fattura;
     }
 
     public function getOrdine(): int

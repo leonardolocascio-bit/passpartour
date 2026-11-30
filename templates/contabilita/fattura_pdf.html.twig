@@ -1,0 +1,94 @@
+{# PDF fattura — variante dompdf-safe: tabelle, niente flex/grid, immagini come data URI. #}
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<style>
+    @page { margin: 36px 42px; }
+    body { font-family: DejaVu Sans, sans-serif; font-size: 10.5px; color: #14243b; margin: 0; }
+    table { width: 100%; border-collapse: collapse; }
+    .muted { color: #6a7788; }
+    .right { text-align: right; }
+    h1 { font-size: 15px; margin: 0; color: #123a72; }
+</style>
+</head>
+<body>
+
+<table style="margin-bottom:26px">
+    <tr>
+        <td style="width:55%;vertical-align:top">
+            {% if logo %}<img src="{{ logo }}" style="height:34px;margin-bottom:10px" alt="Passpartour">{% endif %}
+            {% if profilo %}
+                <div style="font-size:12px;font-weight:bold">{{ profilo.denominazione }}</div>
+                <div class="muted" style="line-height:1.55">
+                    {{ profilo.indirizzo }}{% if profilo.cap or profilo.comune %}, {{ profilo.cap }} {{ profilo.comune }} {{ profilo.provincia ? '(' ~ profilo.provincia ~ ')' }}{% endif %}<br>
+                    {% if profilo.partitaIva %}P.IVA {{ profilo.partitaIva }}{% endif %}
+                    {% if profilo.codiceFiscale %} · CF {{ profilo.codiceFiscale }}{% endif %}
+                    {% if profilo.pec %}<br>PEC {{ profilo.pec }}{% endif %}
+                </div>
+            {% endif %}
+        </td>
+        <td style="width:45%;vertical-align:top">
+            <div class="muted" style="font-size:9px;letter-spacing:1px;text-transform:uppercase;margin-bottom:4px">Destinatario</div>
+            {% if fattura.cliente %}
+                <div style="font-weight:bold;font-size:12px">{{ fattura.cliente.denominazione }}</div>
+                <div class="muted" style="line-height:1.55">
+                    {{ fattura.cliente.indirizzo }}<br>
+                    {{ fattura.cliente.cap }} {{ fattura.cliente.citta }} {{ fattura.cliente.provincia ? '(' ~ fattura.cliente.provincia ~ ')' }}<br>
+                    {% if fattura.cliente.partitaIva %}P.IVA {{ fattura.cliente.partitaIva }}<br>{% endif %}
+                    {% if fattura.cliente.codiceFiscale %}CF {{ fattura.cliente.codiceFiscale }}{% endif %}
+                </div>
+            {% endif %}
+        </td>
+    </tr>
+</table>
+
+<h1>FATTURA n. {{ fattura.numero ?: 'BOZZA' }}/{{ fattura.anno }} del {{ fattura.data|date('d/m/Y') }}</h1>
+
+<table style="margin-top:14px">
+    <tr style="background:#f0f3f8">
+        <td style="padding:7px 9px;font-size:9px;letter-spacing:1px;text-transform:uppercase;color:#6a7788">Descrizione</td>
+        <td style="padding:7px 9px;font-size:9px;letter-spacing:1px;text-transform:uppercase;color:#6a7788;text-align:right;width:52px">Qtà</td>
+        <td style="padding:7px 9px;font-size:9px;letter-spacing:1px;text-transform:uppercase;color:#6a7788;text-align:right;width:86px">Prezzo</td>
+        <td style="padding:7px 9px;font-size:9px;letter-spacing:1px;text-transform:uppercase;color:#6a7788;text-align:right;width:62px">IVA</td>
+        <td style="padding:7px 9px;font-size:9px;letter-spacing:1px;text-transform:uppercase;color:#6a7788;text-align:right;width:92px">Importo</td>
+    </tr>
+    {% for riga in fattura.righe %}
+    <tr>
+        <td style="padding:7px 9px;border-bottom:1px solid #e5e9f0">{{ riga.descrizione }}</td>
+        <td style="padding:7px 9px;border-bottom:1px solid #e5e9f0;text-align:right">{{ riga.quantita|number_format(0, ',', '.') }}</td>
+        <td style="padding:7px 9px;border-bottom:1px solid #e5e9f0;text-align:right">€ {{ riga.prezzoUnitario|number_format(2, ',', '.') }}</td>
+        <td style="padding:7px 9px;border-bottom:1px solid #e5e9f0;text-align:right">{{ riga.aliquotaIva > 0 ? riga.aliquotaIva|number_format(0) ~ '%' : (riga.natura ?: '—') }}</td>
+        <td style="padding:7px 9px;border-bottom:1px solid #e5e9f0;text-align:right">€ {{ riga.imponibileRiga|number_format(2, ',', '.') }}</td>
+    </tr>
+    {% endfor %}
+</table>
+
+<table style="margin-top:14px">
+    <tr>
+        <td style="width:55%;vertical-align:top">
+            {% if fattura.note %}<div class="muted" style="line-height:1.6">{{ fattura.note|nl2br }}</div>{% endif %}
+            {% set haN5 = fattura.righe|filter(r => r.natura == 'N5')|length > 0 %}
+            {% if haN5 %}
+                <div class="muted" style="margin-top:8px;font-size:9.5px">Operazione soggetta al regime speciale delle agenzie di viaggio, art. 74-ter DPR 633/72 (natura N5).</div>
+            {% endif %}
+        </td>
+        <td style="width:45%;vertical-align:top">
+            <table>
+                <tr><td style="padding:4px 9px" class="muted">Imponibile</td><td style="padding:4px 9px" class="right">€ {{ fattura.imponibile|number_format(2, ',', '.') }}</td></tr>
+                <tr><td style="padding:4px 9px" class="muted">IVA</td><td style="padding:4px 9px" class="right">€ {{ fattura.iva|number_format(2, ',', '.') }}</td></tr>
+                <tr><td style="padding:7px 9px;font-weight:bold;font-size:13px;border-top:2px solid #123a72">Totale</td>
+                    <td style="padding:7px 9px;font-weight:bold;font-size:13px;border-top:2px solid #123a72" class="right">€ {{ fattura.totale|number_format(2, ',', '.') }}</td></tr>
+            </table>
+        </td>
+    </tr>
+</table>
+
+{% if profilo and profilo.iban %}
+<div class="muted" style="margin-top:22px;border-top:1px solid #e5e9f0;padding-top:8px">
+    Modalità di pagamento: bonifico bancario · IBAN {{ profilo.iban }}
+</div>
+{% endif %}
+
+</body>
+</html>
