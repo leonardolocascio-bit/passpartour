@@ -68,10 +68,31 @@ class MetaInboxService
     {
         $nuovi = 0;
         foreach ((array) ($entry['changes'] ?? []) as $change) {
+            $value = (array) ($change['value'] ?? []);
+
+            // coesistenza col telefono: i messaggi scritti dall'app WhatsApp Business
+            // arrivano come echo in un campo webhook dedicato, non in `messages`
+            if (($change['field'] ?? '') === 'smb_message_echoes') {
+                foreach ((array) ($value['message_echoes'] ?? []) as $msg) {
+                    $destinatario = $msg['to'] ?? null;
+                    $mid = $msg['id'] ?? null;
+                    if ($destinatario === null || $mid === null || $this->messaggioGiaRegistrato($mid)) {
+                        continue;
+                    }
+                    $conv = $this->conversazione(CanaleMessaggio::WHATSAPP, (string) $destinatario);
+                    if ($conv->getTelefono() === null) {
+                        $conv->setTelefono('+' . ltrim((string) $destinatario, '+'));
+                    }
+                    $this->agganciaLead($conv);
+                    $this->registraWhatsApp($conv, $msg, DirezioneMessaggio::USCITA);
+                    ++$nuovi;
+                }
+                continue;
+            }
+
             if (($change['field'] ?? '') !== 'messages') {
                 continue;
             }
-            $value = (array) ($change['value'] ?? []);
 
             // nomi dei contatti indicizzati per wa_id
             $nomi = [];
@@ -97,37 +118,7 @@ class MetaInboxService
                     $conv->setNome($nomi[$waId]);
                 }
                 $this->agganciaLead($conv);
-
-                $tipo = $msg['type'] ?? 'text';
-                $dettaglio = (array) ($msg[$tipo] ?? []);
-                $quando = $this->quando($msg['timestamp'] ?? null);
-
-                if (\in_array($tipo, self::TIPI_MEDIA_WA, true)) {
-                    // audio con flag voice = nota vocale: etichetta e icona dedicate
-                    if ($tipo === 'audio' && (bool) ($dettaglio['voice'] ?? false)) {
-                        $tipo = 'voice';
-                    }
-                    $this->registraMedia(
-                        $conv,
-                        $tipo,
-                        $mid,
-                        $quando,
-                        (string) ($dettaglio['caption'] ?? ''),
-                        $this->client->scaricaMediaWhatsApp((string) ($dettaglio['id'] ?? '')),
-                        $dettaglio['filename'] ?? null,
-                    );
-                } else {
-                    $testo = match ($tipo) {
-                        'text' => (string) ($msg['text']['body'] ?? ''),
-                        'location' => $this->testoPosizione($dettaglio),
-                        'contacts' => $this->testoContatti((array) ($msg['contacts'] ?? [])),
-                        'reaction' => trim(($dettaglio['emoji'] ?? '👍') . ' (reazione a un messaggio)'),
-                        'interactive' => (string) ($dettaglio['button_reply']['title'] ?? $dettaglio['list_reply']['title'] ?? $this->placeholderAllegato($tipo, null)),
-                        'button' => (string) ($dettaglio['text'] ?? $this->placeholderAllegato($tipo, null)),
-                        default => $this->placeholderAllegato($tipo, null),
-                    };
-                    $this->registra($conv, DirezioneMessaggio::ENTRATA, $testo, $tipo, $mid, $quando);
-                }
+                $this->registraWhatsApp($conv, $msg, DirezioneMessaggio::ENTRATA);
                 ++$nuovi;
             }
 
@@ -138,6 +129,48 @@ class MetaInboxService
         }
 
         return $nuovi;
+    }
+
+    /**
+     * Registra un messaggio WhatsApp (in entrata dal cliente o echo di quelli
+     * scritti dal telefono in coesistenza): stesso trattamento di testo e media.
+     */
+    private function registraWhatsApp(Conversazione $conv, array $msg, DirezioneMessaggio $direzione): void
+    {
+        $mid = (string) $msg['id'];
+        $tipo = $msg['type'] ?? 'text';
+        $dettaglio = (array) ($msg[$tipo] ?? []);
+        $quando = $this->quando($msg['timestamp'] ?? null);
+
+        if (\in_array($tipo, self::TIPI_MEDIA_WA, true)) {
+            // audio con flag voice = nota vocale: etichetta e icona dedicate
+            if ($tipo === 'audio' && (bool) ($dettaglio['voice'] ?? false)) {
+                $tipo = 'voice';
+            }
+            $this->registraMedia(
+                $conv,
+                $tipo,
+                $mid,
+                $quando,
+                (string) ($dettaglio['caption'] ?? ''),
+                $this->client->scaricaMediaWhatsApp((string) ($dettaglio['id'] ?? '')),
+                $dettaglio['filename'] ?? null,
+                $direzione,
+            );
+
+            return;
+        }
+
+        $testo = match ($tipo) {
+            'text' => (string) ($msg['text']['body'] ?? ''),
+            'location' => $this->testoPosizione($dettaglio),
+            'contacts' => $this->testoContatti((array) ($msg['contacts'] ?? [])),
+            'reaction' => trim(($dettaglio['emoji'] ?? '👍') . ' (reazione a un messaggio)'),
+            'interactive' => (string) ($dettaglio['button_reply']['title'] ?? $dettaglio['list_reply']['title'] ?? $this->placeholderAllegato($tipo, null)),
+            'button' => (string) ($dettaglio['text'] ?? $this->placeholderAllegato($tipo, null)),
+            default => $this->placeholderAllegato($tipo, null),
+        };
+        $this->registra($conv, $direzione, $testo, $tipo, $mid, $quando);
     }
 
     // ---- Messenger / Instagram Direct ----

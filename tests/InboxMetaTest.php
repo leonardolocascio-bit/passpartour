@@ -356,6 +356,96 @@ class InboxMetaTest extends WebTestCase
         self::assertSame('CONTENUTO-TEST', $this->client->getInternalResponse()->getContent());
     }
 
+    public function testEchoDalTelefonoInCoesistenzaRegistratoComeUscita(): void
+    {
+        // il cliente scrive → conversazione esistente con 1 non letto
+        $this->postMeta($this->payloadWhatsapp('393330000030', 'wamid.COEX-IN', 'Info crociera?'));
+
+        // l'operatore risponde DAL TELEFONO (app WhatsApp Business): arriva l'echo smb
+        $body = $this->postMeta([
+            'object' => 'whatsapp_business_account',
+            'entry' => [[
+                'changes' => [[
+                    'field' => 'smb_message_echoes',
+                    'value' => [
+                        'messaging_product' => 'whatsapp',
+                        'message_echoes' => [[
+                            'from' => '390805551234',
+                            'to' => '393330000030',
+                            'id' => 'wamid.COEX-OUT',
+                            'timestamp' => (string) time(),
+                            'type' => 'text',
+                            'text' => ['body' => 'Certo! Le mando i dettagli'],
+                        ]],
+                    ],
+                ]],
+            ]],
+        ]);
+        self::assertSame(1, $body['ricevuti']);
+
+        $conv = $this->em->getRepository(Conversazione::class)
+            ->findOneBy(['canale' => CanaleMessaggio::WHATSAPP, 'idEsterno' => '393330000030']);
+        self::assertCount(2, $conv->getMessaggi());
+        $echo = $this->em->getRepository(Messaggio::class)->findOneBy(['idEsterno' => 'wamid.COEX-OUT']);
+        self::assertSame(DirezioneMessaggio::USCITA, $echo->getDirezione());
+        self::assertSame('Certo! Le mando i dettagli', $echo->getTesto());
+        self::assertSame(1, $conv->getNonLetti(), 'una risposta dal telefono non aumenta i non letti');
+        self::assertSame('Certo! Le mando i dettagli', $conv->getAnteprima());
+    }
+
+    public function testEchoVersoNumeroNuovoApreLaConversazione(): void
+    {
+        // primo contatto iniziato dal telefono: la conversazione nasce dall'echo
+        $this->postMeta([
+            'object' => 'whatsapp_business_account',
+            'entry' => [[
+                'changes' => [[
+                    'field' => 'smb_message_echoes',
+                    'value' => ['message_echoes' => [[
+                        'from' => '390805551234', 'to' => '393330000031',
+                        'id' => 'wamid.COEX-NEW', 'timestamp' => (string) time(),
+                        'type' => 'text', 'text' => ['body' => 'Buongiorno, la contatto da Passpartour'],
+                    ]]],
+                ]],
+            ]],
+        ]);
+
+        $conv = $this->em->getRepository(Conversazione::class)
+            ->findOneBy(['canale' => CanaleMessaggio::WHATSAPP, 'idEsterno' => '393330000031']);
+        self::assertNotNull($conv);
+        self::assertSame('+393330000031', $conv->getTelefono());
+        self::assertSame(0, $conv->getNonLetti());
+    }
+
+    public function testEchoDiMessaggioGiaRegistratoNonDuplica(): void
+    {
+        // risposta inviata dal CRM via API: già registrata col suo wamid
+        $this->postMeta($this->payloadWhatsapp('393330000032', 'wamid.COEX-IN2', 'Ciao'));
+        $conv = $this->em->getRepository(Conversazione::class)
+            ->findOneBy(['canale' => CanaleMessaggio::WHATSAPP, 'idEsterno' => '393330000032']);
+        $conv->addMessaggio((new Messaggio())
+            ->setDirezione(DirezioneMessaggio::USCITA)->setTesto('Risposta dal CRM')
+            ->setIdEsterno('wamid.API-OUT')->setStato('inviato'));
+        $this->em->flush();
+
+        // Meta rimanda lo stesso messaggio come echo: va ignorato
+        $body = $this->postMeta([
+            'object' => 'whatsapp_business_account',
+            'entry' => [[
+                'changes' => [[
+                    'field' => 'smb_message_echoes',
+                    'value' => ['message_echoes' => [[
+                        'from' => '390805551234', 'to' => '393330000032',
+                        'id' => 'wamid.API-OUT', 'timestamp' => (string) time(),
+                        'type' => 'text', 'text' => ['body' => 'Risposta dal CRM'],
+                    ]]],
+                ]],
+            ]],
+        ]);
+        self::assertSame(0, $body['ricevuti']);
+        self::assertCount(1, $this->em->getRepository(Messaggio::class)->findBy(['idEsterno' => 'wamid.API-OUT']));
+    }
+
     public function testAggiornamentoStatoWhatsapp(): void
     {
         $this->postMeta($this->payloadWhatsapp('393330000005', 'wamid.T5', 'Ciao'));
