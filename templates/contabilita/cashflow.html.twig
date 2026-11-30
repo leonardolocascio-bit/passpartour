@@ -1,0 +1,181 @@
+{% extends 'app.html.twig' %}
+
+{% block title %}Cash flow · Passpartour{% endblock %}
+{% block page_title %}Contabilità · Cash flow{% endblock %}
+
+{% macro euro(v) %}{{ v <= -0.5 ? '− ' : '' }}€ {{ (v|abs)|number_format(0, ',', '.') }}{% endmacro %}
+
+{% block main %}
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <a class="chip {{ periodo == 'anno' ? 'chip--on' }}" href="{{ path('app_contabilita_cashflow') }}">{{ anno }}</a>
+        <a class="chip {{ periodo == '12mesi' ? 'chip--on' }}" href="{{ path('app_contabilita_cashflow', {periodo: '12mesi'}) }}">Ultimi 12 mesi</a>
+        <a class="chip {{ periodo == 'previsioni' ? 'chip--on' }}" href="{{ path('app_contabilita_cashflow', {periodo: 'previsioni'}) }}">Solo previsioni</a>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn" href="{{ path('app_contabilita_prima_nota') }}">Prima nota</a>
+        <a class="btn" href="{{ path('app_contabilita_canoni') }}">Canoni</a>
+        <a class="btn btn-primary" href="{{ path('app_contabilita_movimento_nuovo') }}">+ Movimento</a>
+    </div>
+</div>
+
+<div class="grid" style="grid-template-columns:repeat(4, 1fr);margin-bottom:16px">
+    <div class="card stat">
+        <div class="label">{{ periodo == 'previsioni' ? 'Entrate previste' : 'Entrate' }}</div>
+        <div class="value">{{ _self.euro(entrate) }}</div>
+    </div>
+    <div class="card stat">
+        <div class="label">{{ periodo == 'previsioni' ? 'Uscite previste' : 'Uscite' }}</div>
+        <div class="value">{{ _self.euro(uscite) }}</div>
+    </div>
+    <div class="card stat">
+        <div class="label">Margine lordo</div>
+        <div class="value" style="color:var(--{{ margine >= 0 ? 'ok' : 'danger' }})">{{ _self.euro(margine) }}</div>
+    </div>
+    <div class="card stat">
+        <div class="label" title="IVA degli incassi meno IVA delle spese, nel periodo. È una stima: il conto vero lo fa il commercialista.">IVA stimata ⓘ</div>
+        <div class="value">{{ iva_netta is null ? '—' : _self.euro(iva_netta) }}</div>
+    </div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+    <div class="card-pad" style="padding-bottom:8px">
+        <h2 style="font-size:15px">Andamento {{ periodo == '12mesi' ? 'ultimi 12 mesi' : anno }} · entrate, uscite e margine</h2>
+    </div>
+    <div style="padding:0 20px 18px;height:320px">
+        <canvas id="grafico-cashflow"></canvas>
+    </div>
+</div>
+
+<div class="grid" style="grid-template-columns:1fr 1fr;align-items:start">
+    <div class="card">
+        <div class="card-pad" style="display:flex;align-items:baseline;justify-content:space-between;padding-bottom:0">
+            <h2 style="font-size:15px">Prima nota</h2>
+            <a href="{{ path('app_contabilita_prima_nota') }}" style="color:var(--cyan);font-size:13px">Tutti i movimenti →</a>
+        </div>
+        <table class="grid-table">
+            <thead><tr><th>Data</th><th>Descrizione</th><th style="text-align:right">Lordo</th></tr></thead>
+            <tbody>
+            {% for m in movimenti %}
+                <tr>
+                    <td class="muted" style="white-space:nowrap">{{ m.data|date('d/m') }}</td>
+                    <td><a href="{{ path('app_contabilita_movimento', {id: m.id}) }}">{{ m.descrizione }}</a></td>
+                    <td style="text-align:right;font-weight:700;color:var(--{{ m.tipo.value == 'incasso' ? 'ok' : 'danger' }})">{{ m.tipo.value == 'incasso' ? '+' : '−' }} € {{ m.lordo|number_format(0, ',', '.') }}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="3" class="muted" style="text-align:center;padding:20px">Nessun movimento.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <div style="display:grid;gap:16px">
+        <div class="card">
+            <div class="card-pad" style="padding-bottom:0"><h2 style="font-size:15px">Incassi attesi</h2></div>
+            <table class="grid-table">
+                <tbody>
+                {% for p in incassi_previsti %}
+                    <tr>
+                        <td class="muted" style="white-space:nowrap;{{ p.data < date() ? 'color:var(--danger);font-weight:700' }}">{{ p.data|date('d/m') }}</td>
+                        <td>{% if p.vendita %}<a href="{{ path('app_vendita_scheda', {id: p.vendita.id}) }}">{{ p.voce }}</a>{% else %}{{ p.voce }}{% endif %}</td>
+                        <td style="text-align:right;font-weight:700;color:var(--ok)">{{ _self.euro(p.importo) }}</td>
+                    </tr>
+                {% else %}
+                    <tr><td class="muted" style="text-align:center;padding:20px">Nessuna rata attesa: le scadenze del piano pagamenti compariranno qui.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="card">
+            <div class="card-pad" style="padding-bottom:0"><h2 style="font-size:15px">Costi da pagare</h2></div>
+            <table class="grid-table">
+                <tbody>
+                {% for p in costi_previsti %}
+                    <tr>
+                        <td class="muted" style="white-space:nowrap;{{ p.data < date() ? 'color:var(--danger);font-weight:700' }}">{{ p.data|date('d/m') }}</td>
+                        <td>{% if p.vendita %}<a href="{{ path('app_vendita_scheda', {id: p.vendita.id}) }}">{{ p.voce }}</a>{% else %}{{ p.voce }}{% endif %}</td>
+                        <td style="text-align:right;font-weight:700;color:var(--danger)">{{ _self.euro(p.importo) }}</td>
+                    </tr>
+                {% else %}
+                    <tr><td class="muted" style="text-align:center;padding:20px">Nessun costo in scadenza.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script src="{{ asset('js/chart.umd.min.js') }}"></script>
+<script>
+/* Grafico cash flow (da BILLICON): per ogni mese due coppie di barre — entrate
+   (verdi) e uscite (rosse), consuntivo pieno e previsione trasparente — più le
+   due linee di margine lordo. Il mese IN CORSO ha un consuntivo parziale, e si
+   vede: barre rigate, punto vuoto, tratto tratteggiato, «in corso» sotto. */
+(function () {
+    const d = {{ grafico|json_encode|raw }};
+    const tela = document.getElementById('grafico-cashflow');
+    const ink = '#123a72';
+    const inCorso = (d.inCorso || []).indexOf(true);
+
+    const rigato = (colore) => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 8;
+        const g = c.getContext('2d');
+        g.fillStyle = colore.replace('.85', '.35');
+        g.fillRect(0, 0, 8, 8);
+        g.strokeStyle = colore;
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(-2, 6); g.lineTo(6, -2);
+        g.moveTo(2, 10); g.lineTo(10, 2);
+        g.stroke();
+        return tela.getContext('2d').createPattern(c, 'repeat');
+    };
+    const pieno = (colore) => {
+        const parziale = inCorso >= 0 ? rigato(colore) : null;
+        return (ctx) => (ctx.dataIndex === inCorso && parziale ? parziale : colore);
+    };
+
+    new Chart(tela, {
+        data: {
+            labels: d.labels,
+            datasets: [
+                { type: 'bar', label: 'Entrate (consuntivo)', data: d.entrateConsuntivo, backgroundColor: pieno('rgba(31,157,84,.85)'), borderRadius: 4, order: 3 },
+                { type: 'bar', label: 'Entrate (previsione)', data: d.entratePrevisione, backgroundColor: 'rgba(31,157,84,.20)', borderColor: 'rgba(31,157,84,.55)', borderWidth: { top: 1.5, right: 1, bottom: 0, left: 1 }, borderRadius: 4, order: 3 },
+                { type: 'bar', label: 'Uscite (consuntivo)', data: d.usciteConsuntivo, backgroundColor: pieno('rgba(224,82,96,.85)'), borderRadius: 4, order: 3 },
+                { type: 'bar', label: 'Uscite (previsione)', data: d.uscitePrevisione, backgroundColor: 'rgba(224,82,96,.18)', borderColor: 'rgba(224,82,96,.55)', borderWidth: { top: 1.5, right: 1, bottom: 0, left: 1 }, borderRadius: 4, order: 3 },
+                { type: 'line', label: 'Margine consuntivo', data: d.margineConsuntivo, borderColor: ink, borderWidth: 2.5,
+                  pointRadius: (ctx) => (ctx.dataIndex === inCorso ? 4 : 3),
+                  pointBackgroundColor: (ctx) => (ctx.dataIndex === inCorso ? '#fff' : ink),
+                  pointBorderColor: ink, pointBorderWidth: 2,
+                  segment: { borderDash: (ctx) => (ctx.p1DataIndex === inCorso ? [3, 3] : undefined) },
+                  tension: 0.25, spanGaps: false, fill: false, order: 0 },
+                { type: 'line', label: 'Margine previsione', data: d.marginePrevisione, borderColor: 'rgba(18,58,114,.55)', borderDash: [6, 4], borderWidth: 2, pointRadius: 2, pointBackgroundColor: 'rgba(18,58,114,.55)', tension: 0.25, fill: false, order: 1 },
+            ],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { position: 'top', align: 'end', labels: { boxWidth: 12, font: { size: 11 } } },
+                tooltip: {
+                    callbacks: {
+                        title: (items) => items[0].label + (items[0].dataIndex === inCorso ? ' · in corso (consuntivo parziale)' : ''),
+                        label: (ctx) => {
+                            const v = ctx.parsed.y;
+                            if (v === null || v === undefined) return null;
+                            return ctx.dataset.label + ': ' + (v < 0 ? '− ' : '') + '€ ' + Math.abs(v).toLocaleString('it-IT');
+                        },
+                    },
+                },
+            },
+            scales: {
+                y: { grid: { color: 'rgba(120,128,140,.15)' }, ticks: { callback: (v) => (v < 0 ? '− ' : '') + '€' + Math.abs(v) / 1000 + 'k' } },
+                x: { grid: { display: false }, ticks: { callback: function (v, i) { const l = this.getLabelForValue(v); return i === inCorso ? [l, 'in corso'] : l; } } },
+            },
+        },
+    });
+})();
+</script>
+{% endblock %}

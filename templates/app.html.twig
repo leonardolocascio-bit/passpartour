@@ -48,6 +48,9 @@
             <details data-nav="contabilita" {{ inContabilita ? 'open' }}>
                 <summary>Contabilità <span class="chev">▸</span></summary>
                 <div class="nav-group-body">
+                    <a href="{{ path('app_contabilita_cashflow') }}" class="{{ _route == 'app_contabilita_cashflow' ? 'active' }}">
+                        <span class="ic">◢</span> Cash flow
+                    </a>
                     <a href="{{ path('app_contabilita_prima_nota') }}" class="{{ _route starts with 'app_contabilita_prima_nota' or _route starts with 'app_contabilita_movimento' ? 'active' }}">
                         <span class="ic">≣</span> Prima nota
                     </a>

@@ -20,6 +20,7 @@
         {% endfor %}
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn" href="{{ path('app_contabilita_cashflow') }}">‹ Cash flow</a>
         <a class="btn" href="{{ path('app_contabilita_canoni') }}">Canoni</a>
         <a class="btn" href="{{ path('app_contabilita_configurazione') }}">Configurazione</a>
         <a class="btn" href="{{ path('app_contabilita_prima_nota', app.request.query.all|merge({esporta: 'csv'})) }}">Esporta</a>

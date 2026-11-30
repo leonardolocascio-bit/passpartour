@@ -22,6 +22,7 @@ class SmokeTest extends WebTestCase
             '/agenda/calendario/giorno', '/agenda/calendario/settimana', '/agenda/calendario/mese', '/agenda/calendario/anno',
             '/vendite', '/fornitori', '/fornitori/nuovo', '/tour-operator', '/tour-operator/nuovo',
             '/contabilita/prima-nota', '/contabilita/movimenti/nuovo', '/contabilita/canoni', '/contabilita/canoni/nuovo', '/contabilita/configurazione',
+            '/contabilita/cashflow', '/contabilita/cashflow?periodo=12mesi', '/contabilita/cashflow?periodo=previsioni',
             '/creator-studio/editor/video', '/creator-studio/editor/content', '/creator-studio/editor/print',
             '/creator-studio/archivio/digital', '/creator-studio/archivio/print', '/creator-studio/media-kit',
         ];

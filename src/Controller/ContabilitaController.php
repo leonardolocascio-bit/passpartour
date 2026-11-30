@@ -10,7 +10,9 @@ use App\Entity\MetodoPagamento;
 use App\Entity\Movimento;
 use App\Entity\Vendita;
 use App\Enum\TipoMovimento;
+use App\Service\Contabilita\CashflowService;
 use App\Service\Contabilita\Importo;
+use App\Service\Contabilita\MeseCashflow;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -28,6 +30,57 @@ class ContabilitaController extends AbstractController
 {
     public function __construct(private readonly EntityManagerInterface $em)
     {
+    }
+
+    // ---------------------------------------------------------------- cash flow
+
+    /**
+     * Il cash flow dell'agenzia (design BILLICON, Figma 10:480): periodo,
+     * quattro numeri (entrate, uscite, margine lordo, IVA stimata), grafico
+     * consuntivo vs previsione, ultimi movimenti e scadenzario delle rate
+     * attese e dei costi da pagare.
+     */
+    #[Route('/contabilita/cashflow', name: 'app_contabilita_cashflow')]
+    public function cashflow(Request $request, CashflowService $cashflow): Response
+    {
+        $oggi = new \DateTimeImmutable('today');
+        $anno = (int) $oggi->format('Y');
+        $periodo = \in_array($request->query->get('periodo'), ['12mesi', 'previsioni'], true) ? (string) $request->query->get('periodo') : 'anno';
+
+        $serie = $cashflow->serieAnnuale($anno, $oggi);
+        if ('12mesi' === $periodo) {
+            // Gli ultimi dodici mesi: la coda dell'anno scorso e l'anno fino a oggi.
+            $tutti = [...$cashflow->serieAnnuale($anno - 1, $oggi), ...$serie];
+            $serie = \array_slice($tutti, (int) $oggi->format('n'), 12);
+        }
+
+        // I quattro numeri: dai movimenti veri, o dalle previsioni dei mesi a venire.
+        if ('previsioni' === $periodo) {
+            $entrate = array_sum(array_map(static fn (MeseCashflow $m) => $m->passato || $m->inCorso ? 0.0 : $m->entratePrevisione, $serie));
+            $uscite = array_sum(array_map(static fn (MeseCashflow $m) => $m->passato || $m->inCorso ? 0.0 : $m->uscitePrevisione, $serie));
+            $ivaNetta = null;
+        } else {
+            $entrate = array_sum(array_map(static fn (MeseCashflow $m) => $m->haConsuntivo() ? $m->entrateConsuntivo : 0.0, $serie));
+            $uscite = array_sum(array_map(static fn (MeseCashflow $m) => $m->haConsuntivo() ? $m->usciteConsuntivo : 0.0, $serie));
+            $da = '12mesi' === $periodo ? $oggi->modify('first day of -11 months') : new \DateTimeImmutable($anno . '-01-01');
+            $ivaNetta = $cashflow->ivaNetta($da, $oggi);
+        }
+
+        $incassiPrevisti = array_values(array_filter($cashflow->incassiPrevisti(), static fn ($p) => $p->data >= $oggi->modify('-7 days')));
+        $costiPrevisti = array_values(array_filter($cashflow->costiPrevisti(), static fn ($p) => $p->data >= $oggi->modify('-7 days')));
+
+        return $this->render('contabilita/cashflow.html.twig', [
+            'anno' => $anno,
+            'periodo' => $periodo,
+            'grafico' => MeseCashflow::grafico($serie),
+            'entrate' => $entrate,
+            'uscite' => $uscite,
+            'margine' => $entrate - $uscite,
+            'iva_netta' => $ivaNetta,
+            'movimenti' => $this->em->getRepository(Movimento::class)->findBy([], ['data' => 'DESC', 'id' => 'DESC'], 7),
+            'incassi_previsti' => \array_slice($incassiPrevisti, 0, 8),
+            'costi_previsti' => \array_slice($costiPrevisti, 0, 8),
+        ]);
     }
 
     // ---------------------------------------------------------------- prima nota

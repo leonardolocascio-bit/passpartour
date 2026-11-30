@@ -170,6 +170,44 @@ class ContabilitaTest extends WebTestCase
         self::assertCount($movimentiPrima, $this->em->getRepository(Movimento::class)->findBy(['vendita' => $vendita]));
     }
 
+    public function testSerieCashflow(): void
+    {
+        $cashflow = static::getContainer()->get(\App\Service\Contabilita\CashflowService::class);
+        $oggi = new \DateTimeImmutable('today');
+        $anno = (int) $oggi->format('Y');
+        $serie = $cashflow->serieAnnuale($anno, $oggi);
+
+        self::assertCount(12, $serie);
+        $meseCorrente = (int) $oggi->format('n');
+        self::assertTrue($serie[$meseCorrente - 1]->inCorso);
+        if ($meseCorrente > 1) {
+            self::assertTrue($serie[$meseCorrente - 2]->passato);
+        }
+
+        // Le fixtures hanno movimenti nell'anno corrente → consuntivo presente
+        $entrateTotali = array_sum(array_map(fn ($m) => $m->entrateConsuntivo, $serie));
+        self::assertGreaterThan(0, $entrateTotali);
+
+        // Il canone «Affitto ufficio» (950 + IVA) pesa sulle uscite previste di ogni mese
+        $dicembre = $serie[11];
+        self::assertGreaterThanOrEqual(950 * 1.22, $dicembre->uscitePrevisione);
+
+        // Gli incassi previsti NON comprendono le rate già incassate
+        foreach ($cashflow->incassiPrevisti() as $p) {
+            self::assertStringNotContainsString('Acconto 25%', $p->voce);
+        }
+        // La rata «Saldo» della pratica demo è attesa
+        $voci = array_map(fn ($p) => $p->voce, $cashflow->incassiPrevisti());
+        self::assertNotEmpty(array_filter($voci, fn ($v) => str_contains($v, 'Saldo')));
+
+        // Il formato del grafico ha tutte le chiavi che lo script si aspetta
+        $grafico = \App\Service\Contabilita\MeseCashflow::grafico($serie);
+        foreach (['labels', 'inCorso', 'entrateConsuntivo', 'usciteConsuntivo', 'entratePrevisione', 'uscitePrevisione', 'margineConsuntivo', 'marginePrevisione'] as $chiave) {
+            self::assertArrayHasKey($chiave, $grafico);
+            self::assertCount(12, $grafico[$chiave]);
+        }
+    }
+
     public function testImportoNonValidoRestaSulForm(): void
     {
         $crawler = $this->client->request('GET', '/contabilita/movimenti/nuovo');
