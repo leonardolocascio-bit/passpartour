@@ -58,8 +58,11 @@ stagingest.passpartourviaggi.com {
 	# Meta deve poter scaricare le immagini (/uploads) e la pagina anteprima
 	# delle offerte, altrimenti rifiuta le voci del catalogo.
 	@protetto not path /webhook/* /privacy /cancellazione-dati /uploads/* /offerte/*/anteprima
+	# "reviewer": utenza dedicata all'App Review di Meta (hash in proxy.env),
+	# da rimuovere a review conclusa.
 	basic_auth @protetto {
 		collaudo {$STAGING_PASSWORD_HASH}
+		reviewer {$REVIEWER_PASSWORD_HASH}
 	}
 
 	reverse_proxy staging-app:80 {
