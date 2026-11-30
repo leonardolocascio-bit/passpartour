@@ -1,5 +1,21 @@
 # App Review Meta — materiale per la pratica
 
+> **AGGIORNAMENTO 30/11/2026 (pomeriggio): pratica Tech Provider AVVIATA su decisione
+> dell'utente** (serve per i Direct Instagram del pubblico: Meta li consegna solo ad
+> app passate dal "controllo", e il controllo oggi richiede lo status Tech Provider).
+> Submission id 1471953520931524, compilata insieme nel pannello: 11 blocchi «Uso
+> consentito» con descrizioni EN e conformità ✓ (pages_messaging con pagina di test e
+> istruzioni; instagram_manage_messages con dicitura «own Instagram business account»),
+> questionario «Gestione dei dati» ✓ (titolare: **Passpartour S.r.l.**, Italia —
+> per le future app create da Publi il titolare sarà **Publi S.r.l.**; responsabile:
+> Hetzner Online GmbH, Germania, servizi cloud; richieste autorità: mai fornite,
+> prassi = controllo legalità + minimizzazione), piattaforma Website
+> https://stagingest.passpartourviaggi.com aggiunta, istruzioni revisore con account
+> reviewer@passpartour.local (ricreato; credenziali in var/reviewer-credenziali.txt).
+> MANCANO PRIMA DELL'INVIO: password basic auth nei 2 segnaposto [BASIC-AUTH-PASSWORD],
+> screencast da caricare sui blocchi, icona app (upload buggato lato Meta), invio finale
+> (click dell'utente).
+
 > **ESITO (30/11/2026): APP PUBBLICATA SENZA APP REVIEW.** La pratica descritta
 > sotto NON è servita: l'Advanced Access (e la relativa review) riguarda le app
 > che gestiscono risorse di **altri** business, e oggi Meta la vincola allo
