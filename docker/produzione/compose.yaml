@@ -100,6 +100,10 @@ services:
       # porterebbe via. Al primo avvio il volume eredita le immagini demo
       # committate in public/uploads/destinazioni.
       - uploads:/app/public/uploads
+      # I media dell'inbox (foto, vocali, video dei clienti) stanno FUORI da
+      # public/ e si servono solo dalla rotta autenticata: volume dedicato,
+      # o un aggiornamento se li porterebbe via.
+      - inbox_media:/app/var/inbox_media
     networks:
       interna:
       web:
@@ -147,3 +151,4 @@ networks:
 volumes:
   db_data:
   uploads:
+  inbox_media:
