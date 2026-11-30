@@ -313,6 +313,16 @@ class InboxController extends AbstractController
             $em->flush();
         }
 
+        // nome mancante (es. profilo negato da Meta al momento dell'arrivo):
+        // ritenta alla visualizzazione, così si popola appena Meta lo concede
+        if ($conversazione->getNome() === null) {
+            $nome = $meta->nomeContatto($conversazione->getCanale(), $conversazione->getIdEsterno());
+            if ($nome !== null) {
+                $conversazione->setNome($nome);
+                $em->flush();
+            }
+        }
+
         $leadRecenti = $em->getRepository(Lead::class)->findBy([], ['createdAt' => 'DESC'], 100);
 
         // card offerta: solo su WhatsApp, col catalogo configurato, e solo
