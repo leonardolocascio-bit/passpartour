@@ -12,9 +12,17 @@
 > prassi = controllo legalità + minimizzazione), piattaforma Website
 > https://stagingest.passpartourviaggi.com aggiunta, istruzioni revisore con account
 > reviewer@passpartour.local (ricreato; credenziali in var/reviewer-credenziali.txt).
-> MANCANO PRIMA DELL'INVIO: password basic auth nei 2 segnaposto [BASIC-AUTH-PASSWORD],
-> screencast da caricare sui blocchi, icona app (upload buggato lato Meta), invio finale
-> (click dell'utente).
+> RISOLTI IN SERATA: basic auth → creata utenza dedicata `reviewer` nel proxy
+> (Caddyfile + REVIEWER_PASSWORD_HASH in proxy.env; credenziali complete in
+> var/reviewer-credenziali.txt, già inserite nei campi della pratica);
+> **icona** → il "bug" era il validatore Meta che RIFIUTA LO SFONDO BIANCO
+> (il widget delle impostazioni di base non mostrava l'errore): rigenerata
+> 1024×1024 con sfondo TRASPARENTE via PHP GD dal logo stacked → accettata,
+> passo «Impostazioni dell'app» verde. Upload nei modali Meta senza picker
+> nativo: patchare HTMLInputElement.prototype.click per catturare l'input
+> creato al volo, appenderlo al DOM e usare file_upload dell'estensione.
+> MANCA SOLO: screencast dell'utente da caricare sugli 11 blocchi «Uso
+> consentito», poi l'invio finale (click dell'utente).
 
 > **ESITO (30/11/2026): APP PUBBLICATA SENZA APP REVIEW.** La pratica descritta
 > sotto NON è servita: l'Advanced Access (e la relativa review) riguarda le app
