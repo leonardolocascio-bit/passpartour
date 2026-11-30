@@ -9,7 +9,9 @@ use App\Entity\Fornitore;
 use App\Entity\MetodoPagamento;
 use App\Entity\Movimento;
 use App\Entity\Vendita;
+use App\Entity\Utente;
 use App\Enum\TipoMovimento;
+use App\Service\Contabilita\AnalyticsService;
 use App\Service\Contabilita\CashflowService;
 use App\Service\Contabilita\Importo;
 use App\Service\Contabilita\MeseCashflow;
@@ -80,6 +82,24 @@ class ContabilitaController extends AbstractController
             'movimenti' => $this->em->getRepository(Movimento::class)->findBy([], ['data' => 'DESC', 'id' => 'DESC'], 7),
             'incassi_previsti' => \array_slice($incassiPrevisti, 0, 8),
             'costi_previsti' => \array_slice($costiPrevisti, 0, 8),
+        ]);
+    }
+
+    // ---------------------------------------------------------------- analytics
+
+    /** Analytics della contabilità: denaro, imbuto commerciale e ripartizioni. */
+    #[Route('/contabilita/analytics', name: 'app_contabilita_analytics')]
+    public function analytics(Request $request, AnalyticsService $analytics): Response
+    {
+        $anno = (int) $request->query->get('anno', date('Y'));
+        $agenteId = $request->query->getInt('agente') ?: null;
+
+        return $this->render('contabilita/analytics.html.twig', [
+            'dati' => $analytics->calcola($anno, $agenteId),
+            'anno' => $anno,
+            'anni' => range((int) date('Y'), (int) date('Y') - 4),
+            'agente_id' => $agenteId,
+            'agenti_filtro' => $this->em->getRepository(Utente::class)->findBy([], ['nome' => 'ASC']),
         ]);
     }
 

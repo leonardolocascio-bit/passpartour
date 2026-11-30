@@ -1,0 +1,201 @@
+{% extends 'app.html.twig' %}
+
+{% block title %}Analytics · Passpartour{% endblock %}
+{% block page_title %}Contabilità · Analytics{% endblock %}
+
+{% macro euro(v) %}€ {{ v|number_format(0, ',', '.') }}{% endmacro %}
+{% macro delta(v) %}{% if v is not null %}<span class="badge {{ v >= 0 ? 'badge-vinto' : 'badge-perso' }}" style="font-size:11px">{{ v >= 0 ? '▲' : '▼' }} {{ v|abs|number_format(1, ',') }}%</span>{% endif %}{% endmacro %}
+
+{% block main %}
+{% set k = dati.kpi %}
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px">
+    <form method="get" style="display:flex;gap:8px;align-items:center">
+        <select name="anno" onchange="this.form.submit()" style="padding:6px 10px;border:1px solid var(--line);border-radius:20px;font-weight:600;font-size:13px;background:#fff">
+            {% for a in anni %}<option value="{{ a }}" {{ a == anno ? 'selected' }}>Anno {{ a }}</option>{% endfor %}
+        </select>
+        <select name="agente" onchange="this.form.submit()" style="padding:6px 10px;border:1px solid var(--line);border-radius:20px;font-weight:600;font-size:13px;background:#fff">
+            <option value="">Tutti gli agenti</option>
+            {% for u in agenti_filtro %}<option value="{{ u.id }}" {{ u.id == agente_id ? 'selected' }}>{{ u.nomeCompleto }}</option>{% endfor %}
+        </select>
+    </form>
+    <div style="display:flex;gap:8px">
+        <a class="btn" href="{{ path('app_contabilita_cashflow') }}">Cash flow</a>
+        <a class="btn" href="{{ path('app_dashboard') }}">Dashboard</a>
+    </div>
+</div>
+
+<div class="grid" style="grid-template-columns:repeat(4, 1fr);margin-bottom:16px">
+    <div class="card stat">
+        <div class="label">Fatturato · {{ dati.anno }}</div>
+        <div class="value">{{ _self.euro(k.fatturato) }}</div>
+        <div class="sub">{{ k.pratiche }} pratiche {{ _self.delta(k.fatturato_delta) }}</div>
+    </div>
+    <div class="card stat">
+        <div class="label">Incassato</div>
+        <div class="value" style="color:var(--ok)">{{ _self.euro(k.incassato) }}</div>
+        <div class="sub">{{ _self.delta(k.incassato_delta) }}</div>
+    </div>
+    <div class="card stat">
+        <div class="label">Margine</div>
+        <div class="value">{{ _self.euro(k.margine) }}</div>
+        <div class="sub">{{ k.margine_pct is not null ? k.margine_pct|number_format(1, ',') ~ '% del fatturato' }}</div>
+    </div>
+    <div class="card stat">
+        <div class="label">Da incassare</div>
+        <div class="value" style="color:var(--{{ k.da_incassare > 0 ? 'warn' : 'ok' }})">{{ _self.euro(k.da_incassare) }}</div>
+    </div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+    <div class="card-pad" style="padding-bottom:8px"><h2 style="font-size:15px">Andamento per mese · fatturato, incassato e incassato cumulato</h2></div>
+    <div style="padding:0 20px 18px;height:300px"><canvas id="grafico-mesi"></canvas></div>
+</div>
+
+<div class="grid" style="grid-template-columns:1fr 1fr;align-items:start;margin-bottom:16px">
+    <div class="card card-pad">
+        <h2 style="font-size:15px;margin-bottom:12px">Imbuto commerciale · {{ dati.anno }}</h2>
+        {% set im = dati.imbuto %}
+        {% set massimo = max(im.lead, 1) %}
+        {% for voce, n in {'Lead': im.lead, 'Preventivi': im.preventivi, 'Vendite': im.vendite} %}
+            <div style="margin-bottom:10px">
+                <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px">
+                    <span style="font-weight:600">{{ voce }}</span><strong>{{ n }}</strong>
+                </div>
+                <div style="height:9px;background:#eef2f7;border-radius:5px;overflow:hidden">
+                    <div style="height:100%;width:{{ (n / massimo * 100)|round }}%;background:var(--{{ loop.index == 1 ? 'cyan' : (loop.index == 2 ? 'navy-600' : 'brand') }});border-radius:5px"></div>
+                </div>
+            </div>
+        {% endfor %}
+        <div class="muted" style="font-size:13px;display:grid;gap:5px;margin-top:14px">
+            <div>Lead → preventivo: <strong style="color:var(--ink)">{{ im.conv_preventivo is not null ? im.conv_preventivo ~ '%' : '—' }}</strong></div>
+            <div>Preventivo → vendita: <strong style="color:var(--ink)">{{ im.conv_vendita is not null ? im.conv_vendita ~ '%' : '—' }}</strong></div>
+            <div>Tempo di chiusura (lead → pratica): <strong style="color:var(--ink)">{{ im.giorni_chiusura.media is not null ? im.giorni_chiusura.media ~ ' gg medi · ' ~ im.giorni_chiusura.mediana ~ ' mediani' : '—' }}</strong></div>
+            <div>Valore medio pratica: <strong style="color:var(--ink)">{{ im.valore_medio is not null ? _self.euro(im.valore_medio) : '—' }}</strong></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-pad" style="padding-bottom:0"><h2 style="font-size:15px">Vendite per fonte</h2></div>
+        <div style="display:grid;grid-template-columns:200px 1fr;gap:10px;align-items:center;padding:4px 20px 18px">
+            <div style="height:180px"><canvas id="grafico-fonti"></canvas></div>
+            <table class="grid-table">
+                <tbody>
+                {% for f in dati.fonti %}
+                    <tr>
+                        <td style="font-weight:600">{{ f.nome }}</td>
+                        <td class="muted">{{ f.pratiche }}</td>
+                        <td style="text-align:right;font-weight:700">{{ _self.euro(f.fatturato) }}</td>
+                    </tr>
+                {% else %}
+                    <tr><td class="muted">Nessuna vendita nell'anno.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="grid" style="grid-template-columns:1fr 1fr;align-items:start;margin-bottom:16px">
+    <div class="card">
+        <div class="card-pad" style="padding-bottom:0"><h2 style="font-size:15px">Performance agenti</h2></div>
+        <table class="grid-table">
+            <thead><tr><th>Agente</th><th>Pratiche</th><th style="text-align:right">Fatturato</th><th style="text-align:right">Margine</th><th style="text-align:right">Incassato</th></tr></thead>
+            <tbody>
+            {% for a in dati.agenti %}
+                <tr>
+                    <td style="font-weight:600">{{ a.nome }}</td>
+                    <td>{{ a.pratiche }}</td>
+                    <td style="text-align:right">{{ _self.euro(a.fatturato) }}</td>
+                    <td style="text-align:right">{{ _self.euro(a.margine) }}</td>
+                    <td style="text-align:right;color:var(--ok);font-weight:700">{{ _self.euro(a.incassato) }}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nessuna vendita nell'anno.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card">
+        <div class="card-pad" style="padding-bottom:0"><h2 style="font-size:15px">Destinazioni più vendute</h2></div>
+        <table class="grid-table">
+            <thead><tr><th>Destinazione</th><th>Pratiche</th><th style="text-align:right">Fatturato</th><th style="text-align:right">Margine</th></tr></thead>
+            <tbody>
+            {% for d in dati.destinazioni %}
+                <tr>
+                    <td style="font-weight:600">{{ d.nome }}</td>
+                    <td>{{ d.pratiche }}</td>
+                    <td style="text-align:right">{{ _self.euro(d.fatturato) }}</td>
+                    <td style="text-align:right">{{ _self.euro(d.margine) }}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="4" class="muted" style="text-align:center;padding:22px">Nessuna vendita nell'anno.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="grid" style="grid-template-columns:1fr 1fr;align-items:start">
+    {% for titolo, voci in {'Entrate per categoria (dal giornale)': dati.categorie.entrate, 'Uscite per categoria (dal giornale)': dati.categorie.uscite} %}
+    {% set totale = voci|reduce((t, v) => t + v.importo, 0) %}
+    <div class="card card-pad">
+        <h2 style="font-size:15px;margin-bottom:12px">{{ titolo }}</h2>
+        {% for v in voci %}
+            <div style="margin-bottom:9px">
+                <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:3px">
+                    <span>{{ v.nome }}</span><strong>{{ _self.euro(v.importo) }}</strong>
+                </div>
+                <div style="height:7px;background:#eef2f7;border-radius:4px;overflow:hidden">
+                    <div style="height:100%;width:{{ totale > 0 ? (v.importo / totale * 100)|round : 0 }}%;background:var(--{{ loop.parent.loop.first ? 'ok' : 'danger' }});border-radius:4px;opacity:.85"></div>
+                </div>
+            </div>
+        {% else %}
+            <div class="muted" style="font-size:13px">Nessun movimento nell'anno.</div>
+        {% endfor %}
+    </div>
+    {% endfor %}
+</div>
+
+<script src="{{ asset('js/chart.umd.min.js') }}"></script>
+<script>
+(function () {
+    const mesi = {{ dati.mesi|json_encode|raw }};
+    new Chart(document.getElementById('grafico-mesi'), {
+        data: {
+            labels: mesi.labels,
+            datasets: [
+                { type: 'bar', label: 'Fatturato', data: mesi.fatturato, backgroundColor: 'rgba(18,58,114,.25)', borderRadius: 4, order: 3 },
+                { type: 'bar', label: 'Incassato', data: mesi.incassato, backgroundColor: 'rgba(28,80,153,.9)', borderRadius: 4, order: 2 },
+                { type: 'line', label: 'Incassato cumulato', data: mesi.cumulato, borderColor: 'rgba(31,157,84,.9)', borderWidth: 2.5, pointRadius: 3, pointBackgroundColor: 'rgba(31,157,84,.9)', tension: .25, order: 0, yAxisID: 'y1' },
+            ],
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { position: 'top', align: 'end', labels: { boxWidth: 12, font: { size: 11 } } },
+                tooltip: { callbacks: { label: (ctx) => ctx.dataset.label + ': € ' + (ctx.parsed.y ?? 0).toLocaleString('it-IT') } },
+            },
+            scales: {
+                y: { grid: { color: 'rgba(120,128,140,.15)' }, ticks: { callback: (v) => '€' + v / 1000 + 'k' } },
+                y1: { position: 'right', grid: { display: false }, ticks: { callback: (v) => '€' + v / 1000 + 'k' } },
+                x: { grid: { display: false } },
+            },
+        },
+    });
+
+    const fonti = [{% for f in dati.fonti %}{nome: {{ f.nome|json_encode|raw }}, n: {{ f.pratiche }}}{{ not loop.last ? ',' }}{% endfor %}];
+    if (fonti.length) {
+        new Chart(document.getElementById('grafico-fonti'), {
+            type: 'doughnut',
+            data: {
+                labels: fonti.map((f) => f.nome),
+                datasets: [{ data: fonti.map((f) => f.n), backgroundColor: ['#1f9fd6', '#123a72', '#ea5b24', '#f6a41f', '#1f9d54', '#6a7788'], borderWidth: 2 }],
+            },
+            options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } },
+        });
+    }
+})();
+</script>
+{% endblock %}

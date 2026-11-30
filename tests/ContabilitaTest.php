@@ -208,6 +208,39 @@ class ContabilitaTest extends WebTestCase
         }
     }
 
+    public function testAnalyticsCoerentiConLeFixtures(): void
+    {
+        $analytics = static::getContainer()->get(\App\Service\Contabilita\AnalyticsService::class);
+        $anno = (int) date('Y');
+        $dati = $analytics->calcola($anno);
+
+        // La pratica demo (3200 di fatturato, 800 incassati) sta nel perimetro
+        self::assertGreaterThanOrEqual(1, $dati['kpi']['pratiche']);
+        self::assertGreaterThanOrEqual(3200.0, $dati['kpi']['fatturato']);
+        self::assertGreaterThanOrEqual(800.0, $dati['kpi']['incassato']);
+        self::assertSame(round($dati['kpi']['fatturato'] - $dati['kpi']['incassato'], 2), $dati['kpi']['da_incassare']);
+
+        // Il cumulato dell'ultimo mese coincide con la somma dei mesi
+        self::assertEqualsWithDelta(array_sum($dati['mesi']['incassato']), end($dati['mesi']['cumulato']), 0.01);
+
+        // L'imbuto conta i lead e le vendite dell'anno
+        self::assertGreaterThan(0, $dati['imbuto']['lead']);
+        self::assertSame($dati['kpi']['pratiche'], $dati['imbuto']['vendite']);
+
+        // Ripartizioni: la somma dei fatturati per agente torna col KPI
+        $fatturatoAgenti = array_sum(array_column($dati['agenti'], 'fatturato'));
+        self::assertEqualsWithDelta($dati['kpi']['fatturato'], $fatturatoAgenti, 0.01);
+
+        // Il bilancino legge il giornale (le fixtures hanno entrate e uscite)
+        self::assertNotEmpty($dati['categorie']['entrate']);
+        self::assertNotEmpty($dati['categorie']['uscite']);
+
+        // Il filtro per agente restringe il perimetro
+        $giulia = $this->em->getRepository(Utente::class)->findOneBy(['email' => 'giulia@passpartour.local']);
+        $filtrati = $analytics->calcola($anno, $giulia->getId());
+        self::assertLessThanOrEqual($dati['kpi']['pratiche'], $filtrati['kpi']['pratiche']);
+    }
+
     public function testImportoNonValidoRestaSulForm(): void
     {
         $crawler = $this->client->request('GET', '/contabilita/movimenti/nuovo');
