@@ -264,6 +264,26 @@ class InboxController extends AbstractController
         ]);
     }
 
+    /** Serve il media di un messaggio (foto, vocale, video, documento). Solo utenti loggati: i file stanno fuori da public/. */
+    #[Route('/inbox/media/{id}', name: 'app_inbox_media', requirements: ['id' => '\d+'])]
+    public function media(Messaggio $messaggio, \App\Service\Meta\MediaInbox $media): Response
+    {
+        $percorso = $media->percorso($messaggio->getMediaFile());
+        if ($percorso === null) {
+            throw $this->createNotFoundException('Media non trovato');
+        }
+
+        $risposta = new \Symfony\Component\HttpFoundation\BinaryFileResponse($percorso);
+        $risposta->headers->set('Content-Type', $messaggio->getMediaMime() ?? 'application/octet-stream');
+        $risposta->setContentDisposition(
+            \Symfony\Component\HttpFoundation\ResponseHeaderBag::DISPOSITION_INLINE,
+            $messaggio->getMediaNome() ?? basename($percorso),
+        );
+        $risposta->setPrivate()->setMaxAge(3600);
+
+        return $risposta;
+    }
+
     #[Route('/inbox/{id}', name: 'app_inbox_conversazione', requirements: ['id' => '\d+'])]
     public function conversazione(
         Conversazione $conversazione,

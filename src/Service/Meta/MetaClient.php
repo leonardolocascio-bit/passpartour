@@ -66,6 +66,91 @@ class MetaClient
     }
 
     /**
+     * Scarica un media WhatsApp dal suo media id: prima la Graph API dà l'URL
+     * firmato (valido 5 minuti), poi il contenuto si scarica col token WhatsApp.
+     * Ritorna null se le credenziali mancano o il download fallisce: il
+     * chiamante tiene il placeholder testuale.
+     *
+     * @return array{contenuto:string,mime:string,nome:?string}|null
+     */
+    public function scaricaMediaWhatsApp(string $mediaId): ?array
+    {
+        if ($this->whatsappToken === '' || $mediaId === '') {
+            return null;
+        }
+
+        try {
+            $meta = $this->http->request('GET', self::GRAPH . '/' . $mediaId, [
+                'auth_bearer' => $this->whatsappToken,
+                'timeout' => 10,
+            ])->toArray(false);
+            $url = (string) ($meta['url'] ?? '');
+            if ($url === '') {
+                return null;
+            }
+
+            $resp = $this->http->request('GET', $url, [
+                'auth_bearer' => $this->whatsappToken,
+                'timeout' => 30,
+            ]);
+            if ($resp->getStatusCode() >= 400) {
+                return null;
+            }
+            $contenuto = $resp->getContent(false);
+            if ($contenuto === '') {
+                return null;
+            }
+
+            return [
+                'contenuto' => $contenuto,
+                'mime' => (string) ($meta['mime_type'] ?? ($resp->getHeaders(false)['content-type'][0] ?? 'application/octet-stream')),
+                'nome' => null,
+            ];
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Scarica un allegato Messenger/Instagram dal suo URL CDN firmato
+     * (l'URL arriva già autorizzato nel webhook; scade, quindi va scaricato subito).
+     *
+     * @return array{contenuto:string,mime:string,nome:?string}|null
+     */
+    public function scaricaUrl(string $url): ?array
+    {
+        if (!str_starts_with($url, 'https://')) {
+            return null;
+        }
+
+        try {
+            $resp = $this->http->request('GET', $url, ['timeout' => 30]);
+            if ($resp->getStatusCode() >= 400) {
+                return null;
+            }
+            $contenuto = $resp->getContent(false);
+            if ($contenuto === '') {
+                return null;
+            }
+
+            // il nome file originale, quando il CDN lo espone
+            $nome = null;
+            $disposizione = $resp->getHeaders(false)['content-disposition'][0] ?? '';
+            if (preg_match('/filename="?([^";]+)"?/', $disposizione, $m)) {
+                $nome = $m[1];
+            }
+
+            return [
+                'contenuto' => $contenuto,
+                'mime' => (string) ($resp->getHeaders(false)['content-type'][0] ?? 'application/octet-stream'),
+                'nome' => $nome,
+            ];
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
      * Invia una card prodotto WhatsApp (interactive product message): in chat
      * appare la voce del catalogo con foto, titolo e prezzo. Solo canale
      * WhatsApp, e la voce deve esistere nel catalogo collegato alla WABA.

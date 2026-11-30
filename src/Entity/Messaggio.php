@@ -43,6 +43,17 @@ class Messaggio
     #[ORM\Column(type: 'text', nullable: true)]
     private ?string $errore = null;
 
+    /** Nome del file media salvato in var/inbox_media (null = nessun allegato scaricato). */
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $mediaFile = null;
+
+    #[ORM\Column(length: 100, nullable: true)]
+    private ?string $mediaMime = null;
+
+    /** Nome originale dell'allegato (per i documenti). */
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $mediaNome = null;
+
     #[ORM\ManyToOne(targetEntity: Utente::class)]
     #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
     private ?Utente $autore = null;
@@ -142,6 +153,68 @@ class Messaggio
         $this->errore = $errore;
 
         return $this;
+    }
+
+    public function getMediaFile(): ?string
+    {
+        return $this->mediaFile;
+    }
+
+    public function setMediaFile(?string $mediaFile): static
+    {
+        $this->mediaFile = $mediaFile;
+
+        return $this;
+    }
+
+    public function getMediaMime(): ?string
+    {
+        return $this->mediaMime;
+    }
+
+    public function setMediaMime(?string $mediaMime): static
+    {
+        $this->mediaMime = $mediaMime;
+
+        return $this;
+    }
+
+    public function getMediaNome(): ?string
+    {
+        return $this->mediaNome;
+    }
+
+    public function setMediaNome(?string $mediaNome): static
+    {
+        $this->mediaNome = $mediaNome;
+
+        return $this;
+    }
+
+    public function hasMedia(): bool
+    {
+        return $this->mediaFile !== null;
+    }
+
+    /**
+     * Come va mostrato l'allegato nella chat: immagine | audio | video | documento.
+     * Decide dal MIME (fonte più affidabile), col tipo messaggio come riserva.
+     */
+    public function getMediaCategoria(): string
+    {
+        $mime = (string) $this->mediaMime;
+
+        return match (true) {
+            str_starts_with($mime, 'image/') => 'immagine',
+            str_starts_with($mime, 'audio/') => 'audio',
+            str_starts_with($mime, 'video/') => 'video',
+            default => match ($this->tipo) {
+                'image', 'sticker' => 'immagine',
+                'audio', 'voice' => 'audio',
+                'video' => 'video',
+                default => 'documento',
+            },
+        };
     }
 
     public function getAutore(): ?Utente

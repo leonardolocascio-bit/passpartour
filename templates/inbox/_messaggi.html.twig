@@ -1,11 +1,43 @@
 {# Bolle dei messaggi di una conversazione (usato dalla pagina e dal refresh live) #}
 {% for m in messaggi %}
     <div class="msg msg--{{ m.direzione.value == 'uscita' ? 'out' : 'in' }}" data-msg-id="{{ m.id }}">
-        <div class="msg-bubble">{{ m.testo|nl2br }}</div>
+        <div class="msg-bubble{{ m.hasMedia and m.mediaCategoria in ['immagine', 'video'] ? ' msg-bubble--media' }}">
+            {% if m.hasMedia %}
+                {% set mediaUrl = path('app_inbox_media', {id: m.id}) %}
+                {% if m.mediaCategoria == 'immagine' %}
+                    <a href="{{ mediaUrl }}" target="_blank" rel="noopener" class="msg-media">
+                        <img src="{{ mediaUrl }}" alt="{{ m.tipo == 'sticker' ? 'Sticker' : 'Immagine ricevuta' }}" loading="lazy"
+                             {% if m.tipo == 'sticker' %}class="msg-media--sticker"{% endif %}>
+                    </a>
+                {% elseif m.mediaCategoria == 'audio' %}
+                    <div class="msg-media msg-media--audio">
+                        <span class="msg-media-ico">{{ m.tipo == 'voice' ? '🎙️' : '🎵' }}</span>
+                        <audio controls preload="metadata" src="{{ mediaUrl }}"></audio>
+                    </div>
+                {% elseif m.mediaCategoria == 'video' %}
+                    <video class="msg-media" controls preload="metadata" src="{{ mediaUrl }}"></video>
+                {% else %}
+                    <a href="{{ mediaUrl }}" target="_blank" rel="noopener" class="msg-media msg-media--doc">
+                        📎 {{ m.mediaNome ?: 'Documento' }}
+                    </a>
+                {% endif %}
+                {% if m.testo %}<div class="msg-caption">{{ m.testo|inbox_testo }}</div>{% endif %}
+            {% else %}
+                {{ m.testo|inbox_testo }}
+            {% endif %}
+        </div>
         <div class="msg-meta">
             {{ m.createdAt|date('d/m H:i') }}
-            {% if m.autore %} · {{ m.autore.nome }}{% endif %}
-            {% if m.direzione.value == 'uscita' and m.stato %} · {{ m.stato }}{% endif %}
+            {%- if m.autore %} · {{ m.autore.nome }}{% endif %}
+            {%- if m.direzione.value == 'uscita' and m.stato %}
+                {%- if m.stato == 'errore' %}
+                    <span class="msg-stato msg-stato--errore" title="{{ m.errore ?: 'Invio non riuscito' }}">⚠ non inviato</span>
+                {%- else %}
+                    <span class="msg-stato{{ m.stato == 'letto' ? ' msg-stato--letto' }}" title="{{ m.stato }}">
+                        {{- m.stato == 'inviato' ? '✓' : '✓✓' -}}
+                    </span>
+                {%- endif %}
+            {%- endif %}
         </div>
     </div>
 {% endfor %}

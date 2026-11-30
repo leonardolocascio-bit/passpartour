@@ -20,12 +20,16 @@ class MetaInboxService
     /** Conversazioni toccate nel batch corrente, per non duplicarle prima del flush. */
     private array $bufferConversazioni = [];
 
+    /** Tipi WhatsApp che portano un media scaricabile. */
+    private const TIPI_MEDIA_WA = ['image', 'video', 'audio', 'document', 'sticker'];
+
     public function __construct(
         private readonly EntityManagerInterface $em,
         private readonly ConversazioneRepository $conversazioni,
         private readonly LeadRepository $leadRepository,
         private readonly InboxRealtime $realtime,
         private readonly MetaClient $client,
+        private readonly MediaInbox $media,
     ) {
     }
 
@@ -95,11 +99,35 @@ class MetaInboxService
                 $this->agganciaLead($conv);
 
                 $tipo = $msg['type'] ?? 'text';
-                $testo = $tipo === 'text'
-                    ? (string) ($msg['text']['body'] ?? '')
-                    : $this->placeholderAllegato($tipo, $msg[$tipo]['caption'] ?? null);
+                $dettaglio = (array) ($msg[$tipo] ?? []);
+                $quando = $this->quando($msg['timestamp'] ?? null);
 
-                $this->registra($conv, DirezioneMessaggio::ENTRATA, $testo, $tipo, $mid, $this->quando($msg['timestamp'] ?? null));
+                if (\in_array($tipo, self::TIPI_MEDIA_WA, true)) {
+                    // audio con flag voice = nota vocale: etichetta e icona dedicate
+                    if ($tipo === 'audio' && (bool) ($dettaglio['voice'] ?? false)) {
+                        $tipo = 'voice';
+                    }
+                    $this->registraMedia(
+                        $conv,
+                        $tipo,
+                        $mid,
+                        $quando,
+                        (string) ($dettaglio['caption'] ?? ''),
+                        $this->client->scaricaMediaWhatsApp((string) ($dettaglio['id'] ?? '')),
+                        $dettaglio['filename'] ?? null,
+                    );
+                } else {
+                    $testo = match ($tipo) {
+                        'text' => (string) ($msg['text']['body'] ?? ''),
+                        'location' => $this->testoPosizione($dettaglio),
+                        'contacts' => $this->testoContatti((array) ($msg['contacts'] ?? [])),
+                        'reaction' => trim(($dettaglio['emoji'] ?? '👍') . ' (reazione a un messaggio)'),
+                        'interactive' => (string) ($dettaglio['button_reply']['title'] ?? $dettaglio['list_reply']['title'] ?? $this->placeholderAllegato($tipo, null)),
+                        'button' => (string) ($dettaglio['text'] ?? $this->placeholderAllegato($tipo, null)),
+                        default => $this->placeholderAllegato($tipo, null),
+                    };
+                    $this->registra($conv, DirezioneMessaggio::ENTRATA, $testo, $tipo, $mid, $quando);
+                }
                 ++$nuovi;
             }
 
@@ -136,16 +164,44 @@ class MetaInboxService
                 $conv->setNome($this->client->nomeContatto($canale, (string) $idContatto));
             }
 
+            $quando = isset($evento['timestamp']) ? $this->quando((int) round(((int) $evento['timestamp']) / 1000)) : new \DateTimeImmutable();
+            $direzione = $eco ? DirezioneMessaggio::USCITA : DirezioneMessaggio::ENTRATA;
             $testo = (string) ($msg['text'] ?? '');
-            $tipo = 'text';
-            if ($testo === '' && isset($msg['attachments'][0]['type'])) {
-                $tipo = (string) $msg['attachments'][0]['type'];
-                $testo = $this->placeholderAllegato($tipo, null);
+            $allegati = (array) ($msg['attachments'] ?? []);
+
+            if ($allegati === []) {
+                $this->registra($conv, $direzione, $testo, 'text', $mid, $quando);
+                ++$nuovi;
+                continue;
             }
 
-            $quando = isset($evento['timestamp']) ? $this->quando((int) round(((int) $evento['timestamp']) / 1000)) : new \DateTimeImmutable();
-            $this->registra($conv, $eco ? DirezioneMessaggio::USCITA : DirezioneMessaggio::ENTRATA, $testo, $tipo, $mid, $quando);
-            ++$nuovi;
+            // ogni allegato diventa una bolla; il testo (se c'è) fa da didascalia del primo.
+            // Gli allegati oltre il primo ottengono un id derivato dal mid (unique in tabella).
+            foreach (array_values($allegati) as $i => $allegato) {
+                $tipo = (string) (($allegato['type'] ?? '') ?: 'file');
+                $url = (string) ($allegato['payload']['url'] ?? '');
+                $idMsg = $i === 0 ? $mid : $mid . '#' . ($i + 1);
+                $caption = $i === 0 ? $testo : '';
+
+                if (\in_array($tipo, ['image', 'video', 'audio', 'file', 'sticker', 'story_mention', 'reel', 'ig_reel'], true)) {
+                    $this->registraMedia(
+                        $conv,
+                        $tipo,
+                        $idMsg,
+                        $quando,
+                        $caption,
+                        $url !== '' ? $this->client->scaricaUrl($url) : null,
+                        null,
+                        $direzione,
+                    );
+                } else {
+                    // share / template / fallback: niente file, ma il link condiviso si mostra
+                    $testoAllegato = trim($this->placeholderAllegato($tipo, $caption !== '' ? $caption : null)
+                        . ($url !== '' ? "\n" . $url : ''));
+                    $this->registra($conv, $direzione, $testoAllegato, $tipo, $idMsg, $quando);
+                }
+                ++$nuovi;
+            }
         }
 
         return $nuovi;
@@ -176,7 +232,7 @@ class MetaInboxService
         string $tipo,
         string $idEsterno,
         \DateTimeImmutable $quando,
-    ): void {
+    ): Messaggio {
         $messaggio = (new Messaggio())
             ->setDirezione($direzione)
             ->setTesto($testo)
@@ -189,6 +245,72 @@ class MetaInboxService
         if ($direzione === DirezioneMessaggio::ENTRATA) {
             $conv->incrementaNonLetti();
         }
+
+        return $messaggio;
+    }
+
+    /**
+     * Registra un messaggio con allegato: salva il file scaricato (se il download
+     * è riuscito) e usa la didascalia come testo; senza file resta il placeholder.
+     *
+     * @param array{contenuto:string,mime:string,nome:?string}|null $scaricato
+     */
+    private function registraMedia(
+        Conversazione $conv,
+        string $tipo,
+        string $idEsterno,
+        \DateTimeImmutable $quando,
+        string $caption,
+        ?array $scaricato,
+        ?string $nomeFile = null,
+        DirezioneMessaggio $direzione = DirezioneMessaggio::ENTRATA,
+    ): void {
+        $file = $scaricato !== null
+            ? $this->media->salva($scaricato['contenuto'], $scaricato['mime'], $idEsterno)
+            : null;
+
+        // col media visibile il testo è solo la didascalia; senza, resta il placeholder
+        $testo = $file !== null ? $caption : $this->placeholderAllegato($tipo, $caption !== '' ? $caption : null);
+
+        $messaggio = $this->registra($conv, $direzione, $testo, $tipo, $idEsterno, $quando);
+        if ($file !== null) {
+            $messaggio->setMediaFile($file)
+                ->setMediaMime($scaricato['mime'])
+                ->setMediaNome($nomeFile ?? $scaricato['nome']);
+        }
+
+        // in lista conversazioni l'anteprima dice sempre cosa è arrivato
+        $conv->setAnteprima($this->placeholderAllegato($tipo, $caption !== '' ? $caption : null));
+    }
+
+    /** Posizione WhatsApp → testo con link a Google Maps. */
+    private function testoPosizione(array $dettaglio): string
+    {
+        $lat = $dettaglio['latitude'] ?? null;
+        $lng = $dettaglio['longitude'] ?? null;
+        if (!is_numeric($lat) || !is_numeric($lng)) {
+            return $this->placeholderAllegato('location', null);
+        }
+        $nome = trim((string) ($dettaglio['name'] ?? '') . ' ' . (string) ($dettaglio['address'] ?? ''));
+
+        return '📍 ' . ($nome !== '' ? $nome . "\n" : '')
+            . 'https://maps.google.com/?q=' . $lat . ',' . $lng;
+    }
+
+    /** Contatti condivisi su WhatsApp → nomi e numeri leggibili. */
+    private function testoContatti(array $contatti): string
+    {
+        $righe = [];
+        foreach ($contatti as $contatto) {
+            $nome = (string) ($contatto['name']['formatted_name'] ?? 'Contatto');
+            $numeri = array_filter(array_map(
+                static fn ($t) => (string) ($t['phone'] ?? ''),
+                (array) ($contatto['phones'] ?? []),
+            ));
+            $righe[] = '👤 ' . $nome . ($numeri !== [] ? ' — ' . implode(', ', $numeri) : '');
+        }
+
+        return $righe !== [] ? implode("\n", $righe) : $this->placeholderAllegato('contacts', null);
     }
 
     private function messaggioGiaRegistrato(string $idEsterno): bool

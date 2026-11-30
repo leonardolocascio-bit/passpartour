@@ -197,6 +197,165 @@ class InboxMetaTest extends WebTestCase
         self::assertNull($client->nomeContatto(CanaleMessaggio::WHATSAPP, '5'));
     }
 
+    /** MetaInboxService con un MetaClient a risposte HTTP finte e storage media in una dir temporanea. */
+    private function servizioConHttpFinto(array $risposte, ?\App\Service\Meta\MediaInbox &$media = null): \App\Service\Meta\MetaInboxService
+    {
+        $media = new \App\Service\Meta\MediaInbox(sys_get_temp_dir() . '/inbox_media_test_' . bin2hex(random_bytes(4)));
+
+        return new \App\Service\Meta\MetaInboxService(
+            $this->em,
+            static::getContainer()->get(\App\Repository\ConversazioneRepository::class),
+            static::getContainer()->get(\App\Repository\LeadRepository::class),
+            static::getContainer()->get(\App\Service\Meta\InboxRealtime::class),
+            new \App\Service\Meta\MetaClient(
+                new \Symfony\Component\HttpClient\MockHttpClient($risposte),
+                'token-pagina',
+                'token-wa',
+                '12345',
+            ),
+            $media,
+        );
+    }
+
+    private function payloadWhatsappMedia(string $waId, string $mid, string $tipo, array $dettaglio): array
+    {
+        $p = $this->payloadWhatsapp($waId, $mid, '');
+        $p['entry'][0]['changes'][0]['value']['messages'][0] = [
+            'from' => $waId, 'id' => $mid, 'timestamp' => (string) time(),
+            'type' => $tipo, $tipo => $dettaglio,
+        ];
+
+        return $p;
+    }
+
+    public function testImmagineWhatsappVieneScaricataESalvata(): void
+    {
+        $servizio = $this->servizioConHttpFinto([
+            new \Symfony\Component\HttpClient\Response\MockResponse(json_encode(['url' => 'https://lookaside.fbsbx.com/m1', 'mime_type' => 'image/jpeg'])),
+            new \Symfony\Component\HttpClient\Response\MockResponse('BYTES-JPEG', ['response_headers' => ['content-type' => 'image/jpeg']]),
+        ], $media);
+
+        $servizio->processa($this->payloadWhatsappMedia('393330000020', 'wamid.MEDIA1', 'image', [
+            'id' => 'media-id-1', 'mime_type' => 'image/jpeg', 'caption' => 'La spiaggia!',
+        ]));
+
+        $m = $this->em->getRepository(Messaggio::class)->findOneBy(['idEsterno' => 'wamid.MEDIA1']);
+        self::assertNotNull($m);
+        self::assertTrue($m->hasMedia());
+        self::assertSame('immagine', $m->getMediaCategoria());
+        self::assertSame('image/jpeg', $m->getMediaMime());
+        self::assertSame('La spiaggia!', $m->getTesto(), 'col media salvato il testo è solo la didascalia');
+        self::assertSame('BYTES-JPEG', file_get_contents($media->percorso($m->getMediaFile())));
+        self::assertSame('[Immagine] La spiaggia!', $m->getConversazione()->getAnteprima());
+    }
+
+    public function testVocaleWhatsappDiventaTipoVoice(): void
+    {
+        $servizio = $this->servizioConHttpFinto([
+            new \Symfony\Component\HttpClient\Response\MockResponse(json_encode(['url' => 'https://lookaside.fbsbx.com/m2', 'mime_type' => 'audio/ogg'])),
+            new \Symfony\Component\HttpClient\Response\MockResponse('BYTES-OGG', ['response_headers' => ['content-type' => 'audio/ogg']]),
+        ]);
+
+        $servizio->processa($this->payloadWhatsappMedia('393330000021', 'wamid.MEDIA2', 'audio', [
+            'id' => 'media-id-2', 'mime_type' => 'audio/ogg', 'voice' => true,
+        ]));
+
+        $m = $this->em->getRepository(Messaggio::class)->findOneBy(['idEsterno' => 'wamid.MEDIA2']);
+        self::assertSame('voice', $m->getTipo());
+        self::assertSame('audio', $m->getMediaCategoria());
+        self::assertSame('[Vocale]', $m->getConversazione()->getAnteprima());
+    }
+
+    public function testMediaSenzaCredenzialiRestaPlaceholder(): void
+    {
+        // via webhook reale: nel .env di test i token Meta sono vuoti → niente download
+        $this->postMeta($this->payloadWhatsappMedia('393330000022', 'wamid.MEDIA3', 'video', [
+            'id' => 'media-id-3', 'mime_type' => 'video/mp4',
+        ]));
+
+        $m = $this->em->getRepository(Messaggio::class)->findOneBy(['idEsterno' => 'wamid.MEDIA3']);
+        self::assertNotNull($m);
+        self::assertFalse($m->hasMedia());
+        self::assertSame('[Video]', $m->getTesto());
+    }
+
+    public function testPosizioneWhatsappDiventaLinkMaps(): void
+    {
+        $this->postMeta($this->payloadWhatsappMedia('393330000023', 'wamid.LOC1', 'location', [
+            'latitude' => 41.125, 'longitude' => 16.866, 'name' => 'Agenzia', 'address' => 'Bari',
+        ]));
+
+        $m = $this->em->getRepository(Messaggio::class)->findOneBy(['idEsterno' => 'wamid.LOC1']);
+        self::assertStringContainsString('Agenzia Bari', $m->getTesto());
+        self::assertStringContainsString('https://maps.google.com/?q=41.125,16.866', $m->getTesto());
+    }
+
+    public function testAllegatiMultipliMessengerUnaBollaCiascuno(): void
+    {
+        $servizio = $this->servizioConHttpFinto([
+            // 1ª chiamata: nomeContatto via Graph API (la conversazione è nuova)
+            new \Symfony\Component\HttpClient\Response\MockResponse(json_encode(['name' => 'Luca FB', 'id' => 'x'])),
+            new \Symfony\Component\HttpClient\Response\MockResponse('IMG-1', ['response_headers' => ['content-type' => 'image/png']]),
+            new \Symfony\Component\HttpClient\Response\MockResponse('IMG-2', ['response_headers' => ['content-type' => 'image/png']]),
+        ]);
+
+        $servizio->processa([
+            'object' => 'page',
+            'entry' => [[
+                'messaging' => [[
+                    'sender' => ['id' => '2408000000000077'],
+                    'recipient' => ['id' => '111'],
+                    'timestamp' => time() * 1000,
+                    'message' => [
+                        'mid' => 'mid.MULTI',
+                        'text' => 'Guarda queste',
+                        'attachments' => [
+                            ['type' => 'image', 'payload' => ['url' => 'https://cdn.fbsbx.com/a.png']],
+                            ['type' => 'image', 'payload' => ['url' => 'https://cdn.fbsbx.com/b.png']],
+                        ],
+                    ],
+                ]],
+            ]],
+        ]);
+
+        $primo = $this->em->getRepository(Messaggio::class)->findOneBy(['idEsterno' => 'mid.MULTI']);
+        $secondo = $this->em->getRepository(Messaggio::class)->findOneBy(['idEsterno' => 'mid.MULTI#2']);
+        self::assertNotNull($primo);
+        self::assertNotNull($secondo);
+        self::assertTrue($primo->hasMedia());
+        self::assertTrue($secondo->hasMedia());
+        self::assertSame('Guarda queste', $primo->getTesto(), 'il testo fa da didascalia del primo allegato');
+        self::assertSame('', $secondo->getTesto());
+    }
+
+    public function testRottaMediaServeIlFileSoloAiLoggati(): void
+    {
+        $media = static::getContainer()->get(\App\Service\Meta\MediaInbox::class);
+        $file = $media->salva('CONTENUTO-TEST', 'image/png', 'wamid.ROUTE1');
+
+        $conv = (new Conversazione())->setCanale(CanaleMessaggio::WHATSAPP)->setIdEsterno('393330000024');
+        $m = (new Messaggio())->setDirezione(DirezioneMessaggio::ENTRATA)->setTesto('')
+            ->setTipo('image')->setIdEsterno('wamid.ROUTE1')
+            ->setMediaFile($file)->setMediaMime('image/png');
+        $conv->addMessaggio($m);
+        $this->em->persist($conv);
+        $this->em->flush();
+
+        // senza login: redirect alla pagina di accesso
+        $this->client->request('GET', '/inbox/media/' . $m->getId());
+        self::assertResponseRedirects();
+
+        $master = static::getContainer()->get('doctrine')
+            ->getRepository(Utente::class)->findOneBy(['email' => 'master@passpartour.local']);
+        $this->client->loginUser($master);
+
+        $this->client->request('GET', '/inbox/media/' . $m->getId());
+        self::assertResponseIsSuccessful();
+        self::assertSame('image/png', $this->client->getResponse()->headers->get('Content-Type'));
+        // BinaryFileResponse: il contenuto lo cattura il browser interno del test
+        self::assertSame('CONTENUTO-TEST', $this->client->getInternalResponse()->getContent());
+    }
+
     public function testAggiornamentoStatoWhatsapp(): void
     {
         $this->postMeta($this->payloadWhatsapp('393330000005', 'wamid.T5', 'Ciao'));
