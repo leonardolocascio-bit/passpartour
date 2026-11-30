@@ -1,5 +1,21 @@
 # App Review Meta — materiale per la pratica
 
+> **ESITO (30/11/2026): APP PUBBLICATA SENZA APP REVIEW.** La pratica descritta
+> sotto NON è servita: l'Advanced Access (e la relativa review) riguarda le app
+> che gestiscono risorse di **altri** business, e oggi Meta la vincola allo
+> status di **Tech Provider** — scelta DEFINITIVA, rifiutata consapevolmente
+> (il CRM lavora solo sulla pagina del proprio business verificato, dove basta
+> l'accesso standard). Fatto invece, dal pannello, insieme all'utente:
+> Impostazioni di base completate (privacy URL, URL cancellazione dati —
+> il validatore accetta solo `/privacy`, rifiutava percorsi più lunghi —,
+> dominio `passpartourviaggi.com`, categoria Aziende e Pagine, email) e
+> **interruttore su Live** («app disponibile per tutti»). Code rimaste:
+> l'upload dell'**icona** falliva lato Meta («Impostazioni salvate, ma non è
+> stato possibile salvare l'icona», con PNG e JPEG: pannello buggato quel
+> giorno — file pronti sulla Scrivania, da ritentare) e l'account
+> `reviewer@passpartour.local` sul collaudo, da eliminare perché non più
+> necessario. Il resto del documento resta come riferimento storico.
+
 Obiettivo: ottenere l'**Advanced Access** sui permessi di messaging dell'app
 **PASSPARTOUR CRM DEF** (ID 1408622660597944, business Iconapubli, già
 verificato) e portare l'app in modalità **Live**, così Messenger e Instagram
